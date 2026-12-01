@@ -57,6 +57,7 @@
   <ItemGroup>
     <Folder Include="Properties" />
     <Folder Include="Schemas" />
+    <Folder Include="Scripts" />
     <Folder Include="StoredProcedures" />
     <Folder Include="StoredProcedures\Employees" />
     <Folder Include="StoredProcedures\Imports" />
@@ -67,6 +68,7 @@
     <Folder Include="Tables\ReferenceData" />
   </ItemGroup>
   <ItemGroup>
+    <PostDeploy Include="Scripts\PostDeployment.sql" />
     <Build Include="Schemas\hr.sql" />
     <Build Include="StoredProcedures\Employees\spEmployee_List.sql" />
     <Build Include="StoredProcedures\Employees\spEmployeeHistory_RefreshChanges.sql" />

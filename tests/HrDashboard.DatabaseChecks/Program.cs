@@ -325,5 +325,51 @@ var boundPassport = await Stage(passportOnlyHeader + $"\nPPBOUND,Known,Person,20
 await imports.PublishAsync(boundPassport.ImportBatchId);
 Check(await sql.ExecuteScalarAsync<long>("SELECT e.PersonId FROM hr.EmployeeImportRow r JOIN hr.Employment e ON e.EmploymentId=r.ResolvedEmploymentId WHERE r.ImportBatchId=@batch", new { batch = boundPassport.ImportBatchId }) == boundPerson,
     "The exact existing engagement disambiguates an HR passport without a country requirement");
+// Upgrade an existing Review batch without asking HR to alter or re-upload it.
+// Execute the same post-deployment script packaged in both database projects.
+EmployeeImportPreview LegacyPassportResult(EmployeeImportPreview current) => new(
+    current.Rows.Select(r => r with { ValidationStatus = "Invalid" }).ToArray(),
+    [..current.Issues, ..current.Rows.Where(r => JsonSerializer.Deserialize<EmployeeImportRecord>(r.NormalizedDataJson)!.PassportNumber is not null)
+        .Select(r => new ImportIssue { SourceRowNumber = r.SourceRowNumber, SourceField = "Passport Country Code", RuleCode = "MissingPassportCountry", Message = "Retired country requirement", Severity = "Error" })]);
+async Task<ImportBatch> StageOldPassport(string csv, EmployeeImportPreview preview) => await imports.StageAsync(
+    "legacy-passports.csv", Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(csv))), firstDate, "database-checks", preview);
+var upgradeCsv = passportOnlyHeader + $"\nPPFIX,Accepted,Passport,2020/01/01,{company} - {companyName},A - Active,N/A,,,A001 - Administrator,OPS - Operations,CON - Contract,000pA-Fix/{tag}";
+var upgradePreview = reader.Read(upgradeCsv, firstDate);
+var upgradeBatch = await StageOldPassport(upgradeCsv, LegacyPassportResult(upgradePreview));
+var originalStagingId = await sql.ExecuteScalarAsync<long>("SELECT StagingRowId FROM hr.EmployeeImportRow WHERE ImportBatchId=@id", new { id = upgradeBatch.ImportBatchId });
+var mixedCsv = upgradeCsv.Replace("PPFIX", "PPMIX") + $"\nPPNOID,Missing,Identity,2020/01/01,{company} - {companyName},A - Active,N/A,,,A001 - Administrator,OPS - Operations,CON - Contract,N/A";
+var mixedBatch = await StageOldPassport(mixedCsv, LegacyPassportResult(reader.Read(mixedCsv, firstDate)));
+var blockedCsv = upgradeCsv.Replace("PPFIX", "PPBLOCK");
+var blockedPreview = LegacyPassportResult(reader.Read(blockedCsv, firstDate));
+var blockedBatch = await StageOldPassport(blockedCsv, new(blockedPreview.Rows, [..blockedPreview.Issues,
+    new() { SourceRowNumber = null, SourceField = null, RuleCode = "OtherBatchRule", Message = "Independent batch error", Severity = "Error" }]));
+var otherCsv = upgradeCsv.Replace("PPFIX", "PPOTHER");
+var otherBatch = await StageOldPassport(otherCsv, LegacyPassportResult(reader.Read(otherCsv, firstDate)));
+await sql.ExecuteAsync("UPDATE hr.ImportBatch SET SourceType='Hours' WHERE ImportBatchId=@id", new { id = otherBatch.ImportBatchId });
+var publishedAuditId = await sql.ExecuteScalarAsync<long>("INSERT hr.ImportIssue (ImportBatchId,SourceRowNumber,SourceField,RuleCode,Message,Severity) OUTPUT inserted.ImportIssueId VALUES (@id,2,'Passport Country Code','MissingPassportCountry','Published audit finding','Error')", new { id = passportOnly.ImportBatchId });
+var snapshotCountBeforeUpgrade = await SnapshotCount();
+var upgradeScript = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "PostDeployment.sql"));
+await sql.ExecuteAsync(upgradeScript);
+Check((await imports.GetBatchAsync(upgradeBatch.ImportBatchId)) is { Status: "Staged", ValidRowCount: 1, InvalidRowCount: 0, IssueCount: 0 },
+    "Database upgrade clears retired passport-country errors and makes the existing batch ready without re-upload");
+Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.EmployeeImportRow WHERE ImportBatchId=@id AND StagingRowId=@rowId AND RawDataJson=@raw AND NormalizedDataJson=@normalized AND ResolvedEmploymentId IS NULL", new { id = upgradeBatch.ImportBatchId, rowId = originalStagingId, raw = upgradePreview.Rows[0].RawDataJson, normalized = upgradePreview.Rows[0].NormalizedDataJson }) == 1,
+    "Passport upgrade preserves source text, normalized values, staging IDs and unpublished bindings");
+var resolvedAt = await sql.ExecuteScalarAsync<DateTime>("SELECT ResolvedOn FROM hr.ImportIssue WHERE ImportBatchId=@id AND RuleCode='MissingPassportCountry'", new { id = upgradeBatch.ImportBatchId });
+Check((await imports.GetBatchAsync(mixedBatch.ImportBatchId)) is { Status: "Review", ValidRowCount: 1, InvalidRowCount: 1, IssueCount: 1 }
+    && (await imports.GetIssuesAsync(mixedBatch.ImportBatchId)).Single().RuleCode == "MissingIdentity",
+    "Passport upgrade leaves unrelated identity issues blocking their rows and batch");
+Check((await imports.GetBatchAsync(blockedBatch.ImportBatchId)) is { Status: "Review", InvalidRowCount: 1, IssueCount: 1 },
+    "Passport upgrade retains batch-level blockers rather than releasing affected rows");
+Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.ImportIssue WHERE ImportBatchId=@id AND ResolvedOn IS NULL", new { id = otherBatch.ImportBatchId }) == 1
+    && await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.ImportIssue WHERE ImportIssueId=@publishedAuditId AND ResolvedOn IS NULL", new { publishedAuditId }) == 1
+    && await SnapshotCount() == snapshotCountBeforeUpgrade,
+    "Passport upgrade does not touch other source types, published audit findings or employee snapshots");
+await sql.ExecuteAsync(upgradeScript);
+Check(await sql.ExecuteScalarAsync<DateTime>("SELECT ResolvedOn FROM hr.ImportIssue WHERE ImportBatchId=@id AND RuleCode='MissingPassportCountry'", new { id = upgradeBatch.ImportBatchId }) == resolvedAt,
+    "Repeated database publication does not rewrite retired validation history");
+await imports.PublishAsync(upgradeBatch.ImportBatchId);
+Check((await imports.GetBatchAsync(upgradeBatch.ImportBatchId)) is { Status: "Published", PublishedRowCount: 1 }
+    && await sql.ExecuteScalarAsync<string>("SELECT p.PassportNumber FROM hr.EmployeeImportRow r JOIN hr.Employment e ON e.EmploymentId=r.ResolvedEmploymentId JOIN hr.Person p ON p.PersonId=e.PersonId WHERE r.ImportBatchId=@id", new { id = upgradeBatch.ImportBatchId }) == "000pA-Fix/" + tag,
+    "An upgraded passport-only batch publishes with its original HR passport value");
 Console.WriteLine("Database behaviour checks completed. Drop the disposable database after review.");
 return 0;

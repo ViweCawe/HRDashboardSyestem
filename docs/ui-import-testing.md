@@ -158,6 +158,9 @@ with non-ASCII formatting escaped, so the exact failed cell can be diagnosed
 without sharing a full HR file. A plain `2/7/2012` is accepted as 2 July 2012.
 
 HR validates passports. A real passport number can import without a country
-column in normal employee mode as well as historical mode. Re-upload a previous
-Review file at the same as-of date after the schema update to clear the removed
-country-code errors. Passport values are not uppercased or reformatted.
+column in normal employee mode as well as historical mode. Database setup now
+automatically retires the removed country-code findings on unpublished employee
+Review batches. Restart the app and reopen the batch: passport-only blockers
+should be resolved and Publish should appear if no other issues remain, without
+changing or re-uploading the export. Earlier findings retain resolution timestamps.
+Passport values are not uppercased or reformatted.

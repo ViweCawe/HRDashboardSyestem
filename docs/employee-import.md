@@ -108,7 +108,12 @@ unique index are removed; a nonunique passport-number index supports lookup.
 A passport number that matches multiple people requires a known binding or HR
 review, and conflicting supplied identifiers never silently merge people.
 
-After pulling, rerun database setup to replace the old SQL requirement. Re-upload
-the same export and source date to revalidate an unpublished Review batch and
-clear the obsolete MissingPassportCountry findings. Published snapshots remain
-unchanged.
+After pulling, stop the app and rerun database setup to replace the old SQL
+requirement. The post-deployment script automatically resolves obsolete
+MissingPassportCountry findings on unpublished employee Review batches, retaining
+the original findings with resolution timestamps. It releases only affected rows
+with a stored passport and no remaining row or batch errors. A batch becomes
+Staged only when every row is valid and no current issues remain. Refresh its
+review page after restarting the app; no source edit or re-upload is needed for
+this retired rule. Other errors still require review. Published batches, snapshots,
+source JSON and person records are unchanged. The script is safe to run again.

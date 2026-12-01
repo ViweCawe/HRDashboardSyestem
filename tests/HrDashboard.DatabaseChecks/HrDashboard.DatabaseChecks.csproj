@@ -6,4 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../../ClassLibrary/ClassLibrary.csproj" /></ItemGroup>
+  <ItemGroup>
+    <None Include="../../DashboardDatabase/Scripts/PostDeployment.sql" Link="PostDeployment.sql" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

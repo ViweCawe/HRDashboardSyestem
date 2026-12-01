@@ -19,4 +19,9 @@ Scenarios cover re-employment, recycled codes, import idempotency, rollback on c
 
 The harness uses the real Dapper repositories and stored procedures. A successful C# or SQL model build does not replace running these checks against a live SQL Server instance.
 
+Passport-upgrade scenarios execute the same post-deployment script packaged by
+both SQL projects against synthetic legacy findings. They check automatic release
+of passport-only Review batches, preservation of other errors/source data/published
+snapshots, repeatability and successful explicit publication after the upgrade.
+
 Rejection checks verify the expected rule message as well as SQL error 50001. Historical-query checks require the expected nonempty engagement set; empty results cannot produce a pass. Fixture names and identifiers are unique per run, and rejected corrections are checked for rollback of both personal details and snapshots.

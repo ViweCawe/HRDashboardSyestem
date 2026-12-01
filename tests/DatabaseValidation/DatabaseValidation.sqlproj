@@ -6,6 +6,7 @@
     <UseTaskHostFactory>false</UseTaskHostFactory>
   </PropertyGroup>
   <ItemGroup>
+    <PostDeploy Include="../../DashboardDatabase/Scripts/PostDeployment.sql" />
     <Build Include="../../DashboardDatabase/Schemas/**/*.sql" />
     <Build Include="../../DashboardDatabase/Tables/**/*.sql" />
     <Build Include="../../DashboardDatabase/StoredProcedures/**/*.sql" />
