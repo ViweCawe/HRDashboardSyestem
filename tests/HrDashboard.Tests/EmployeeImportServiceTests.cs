@@ -82,16 +82,28 @@ public sealed class EmployeeImportServiceTests
         Assert.Equal(0, repository.Calls);
     }
 
+    [Fact]
+    public async Task HistoricalModeTravelsWithTheBatchWithoutInventingIdentityData()
+    {
+        var repository = new StagingRepository();
+        var service = new EmployeeImportService(new(), repository);
+        await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(Csv.Replace("TEST-ID-001", "")));
+        await service.StageAsync(stream, "older.csv", AsOf, "hr-user", isHistorical: true);
+        Assert.True(repository.IsHistorical);
+        Assert.Empty(repository.Preview!.Issues);
+    }
+
     private sealed class StagingRepository : IEmployeeImportRepository
     {
         public int Calls { get; private set; }
+        public bool IsHistorical { get; private set; }
         public string? FileName { get; private set; }
         public string? Actor { get; private set; }
         public DateTime AsOfDate { get; private set; }
         public EmployeeImportPreview? Preview { get; private set; }
-        public Task<ImportBatch> StageAsync(string fileName, string fileHash, DateTime asOfDate, string importedBy, EmployeeImportPreview preview, CancellationToken cancellationToken = default)
+        public Task<ImportBatch> StageAsync(string fileName, string fileHash, DateTime asOfDate, string importedBy, EmployeeImportPreview preview, CancellationToken cancellationToken = default, bool isHistorical = false)
         {
-            Calls++; FileName = fileName; Actor = importedBy; AsOfDate = asOfDate; Preview = preview;
+            IsHistorical = isHistorical; Calls++; FileName = fileName; Actor = importedBy; AsOfDate = asOfDate; Preview = preview;
             return Task.FromResult(new ImportBatch { Status = preview.Issues.Count == 0 ? "Staged" : "Review" });
         }
         public Task<IReadOnlyList<ImportBatch>> GetRecentAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();

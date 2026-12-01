@@ -2,7 +2,7 @@
 
 Initial import support is **CSV only**, UTF-8, comma or semicolon delimiter, at most 5 MB and 20,000 employee rows. Select the delimiter and source as-of date explicitly. The date is the source's reporting date, not a date inferred from the upload time or filename. CSV can be exported from the HR workbook without manually splitting it into database tables.
 
-The first row must contain column headings. Quoted delimiters and additional source columns are supported. Extra columns are retained in raw JSON but do not automatically become domain fields. A supplied value exceeding its schema limit is flagged rather than truncated.
+The following required fields describe normal imports; the historical-mode exception is documented below. The first row must contain column headings. Quoted delimiters and additional source columns are supported. Extra columns are retained in raw JSON but do not automatically become domain fields. A supplied value exceeding its schema limit is flagged rather than truncated.
 
 | Column | Handling |
 | --- | --- |
@@ -31,8 +31,9 @@ Re-uploading the same file and as-of date returns the same batch. An unpublished
 Review batch is revalidated when the parser produces changed results: the original
 source rows and staging IDs are retained, earlier issues are kept with a resolution
 timestamp, and the review page shows current issues only. Published and already
-validated Staged batches are returned unchanged. This does not replace published
-snapshots or provide a same-date source correction workflow.
+validated Staged batches are returned unchanged unless an explicit pre-publication
+mode change is requested. Published snapshots are never replaced by revalidation;
+same-date source corrections still require a separate reviewed workflow.
 
 HR-confirmed end-date rules: a planned end does not automatically terminate an
 employee, release a recycled code, infer employment type, or change payroll. An
@@ -67,3 +68,26 @@ Monthly permanent employees may leave the source termination date blank; both
 normalized end dates are null. A nonblank malformed value is still a validation
 issue, so unexpected source placeholders or formats need confirmation rather than
 being silently discarded.
+
+## Historical monthly employee snapshots
+
+Publish the most complete identified employee baseline first. Then select Employee
+list snapshot, choose the original export as-of date, and enable **Historical
+snapshot — link existing employees only** for an older file. Historical CSVs need
+Employee Code, Company, Date Engaged and Employee Status; names, IDs, DOB,
+department and other attributes may be absent. No source attributes are invented.
+A partial passport without country is not used for person matching in this mode.
+
+SQL resolves only the exact existing company/code/engagement binding. Unknown
+bindings or conflicting comparable IDs block the entire publication for review,
+with a source row number. They are not dropped, matched by name, or turned into
+unidentified new people. No historical import updates current Person values,
+current engagement end dates, or existing lookup descriptions. Source missing
+columns remain absent in raw JSON and null in that dated employment snapshot.
+
+IsHistorical is stored on the batch. An unpublished batch may be revalidated with
+explicitly changed mode, retaining its batch and source rows. A published exact
+file/date reimport returns the original batch with no mode/fact changes. Historical
+mode permits older dates but never replaces a snapshot on the same date. Normal
+mode continues to reject older exports. Confirmed movement comparisons that would
+need a new predecessor require HR review; they are never silently rewritten.

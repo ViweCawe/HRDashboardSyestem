@@ -11,7 +11,7 @@ public sealed class EmployeeCsvReader
     public const int MaxRows = 20000;
     private static readonly string[] RequiredHeaders = ["Employee Code", "First Name", "Last Name", "Date Engaged", "Company", "Employee Status"];
 
-    public EmployeeImportPreview Read(string contents, DateTime asOfDate, string delimiter = ",")
+    public EmployeeImportPreview Read(string contents, DateTime asOfDate, string delimiter = ",", bool isHistorical = false)
     {
         if (delimiter is not ("," or ";")) throw new ArgumentException("Choose comma or semicolon.", nameof(delimiter));
         using var parser = new TextFieldParser(new StringReader(contents));
@@ -24,7 +24,8 @@ public sealed class EmployeeCsvReader
         headers = headers.Select(h => h.Trim().TrimStart('\uFEFF')).ToArray();
         if (headers.Distinct(StringComparer.OrdinalIgnoreCase).Count() != headers.Length)
             throw new InvalidDataException("The CSV contains duplicate column names.");
-        var missing = RequiredHeaders.Except(headers, StringComparer.OrdinalIgnoreCase).ToArray();
+        var requiredHeaders = isHistorical ? RequiredHeaders.Except(["First Name", "Last Name"]) : RequiredHeaders;
+        var missing = requiredHeaders.Except(headers, StringComparer.OrdinalIgnoreCase).ToArray();
         if (missing.Length > 0) throw new InvalidDataException("Missing columns: " + string.Join(", ", missing));
 
         var rows = new List<PreparedEmployeeRow>();
@@ -79,13 +80,14 @@ public sealed class EmployeeCsvReader
             Pair("Remuneration Definition Header", (c,n) => { record.RemunerationDefinitionCode=c; record.RemunerationDefinitionName=n; });
             Pair("Termination Reason", (c,n) => { record.TerminationReasonCode=c; record.TerminationReasonName=n; });
             foreach (var (field, value) in new[] { ("Employee Code", record.EmployeeCode), ("First Name", record.FirstName), ("Last Name", record.LastName), ("Company", record.CompanyCode), ("Employee Status", record.EmployeeStatusCode) })
-                if (value is null) Issue(field, "Required", "A required value is missing.");
+                if (value is null && !(isHistorical && (field is "First Name" or "Last Name"))) Issue(field, "Required", "A required value is missing.");
             if (Get("Date Engaged") is null) Issue("Date Engaged", "Required", "An engagement date is required.");
-            if (record.NationalId is null && record.PassportNumber is null && !HasIdentityExemption(record))
+            if (!isHistorical && record.NationalId is null && record.PassportNumber is null && !HasIdentityExemption(record))
                 Issue("ID Number", "MissingIdentity", "Supply an ID number or a passport and country; names alone cannot match a person.");
             if (record.NationalId is not null && new[] { "UNKNOWN", "N/A", "NA", "NONE", "NULL", "NOT PROVIDED", "0", "0000000000000" }.Contains(record.NationalId, StringComparer.OrdinalIgnoreCase))
                 Issue("ID Number", "InvalidIdentity", "A placeholder cannot identify a person; provide a valid source identifier.");
-            if (record.PassportNumber is not null && (record.PassportCountryCode?.Length != 2 || !record.PassportCountryCode.All(char.IsAsciiLetter)))
+            if (record.PassportNumber is not null && (!isHistorical || record.PassportCountryCode is not null)
+                && (record.PassportCountryCode?.Length != 2 || !record.PassportCountryCode.All(char.IsAsciiLetter)))
                 Issue("Passport Country Code", "MissingPassportCountry", "A two-letter issuing country is required when a passport is supplied.");
             if (record.TerminationDate < record.DateEngaged) Issue("Termination Date", "InvalidRange", "Termination cannot precede engagement.");
             if (record.DateOfBirth > asOfDate.Date || record.DateOfBirth > record.DateEngaged)

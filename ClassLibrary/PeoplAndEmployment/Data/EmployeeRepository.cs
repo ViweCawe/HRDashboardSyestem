@@ -7,6 +7,13 @@ namespace ClassLibrary.PeoplAndEmployment.Data;
 
 public sealed class EmployeeRepository(ISqlConnectionFactory connections) : IEmployeeRepository
 {
+    public async Task<IReadOnlyList<EmployeeMonthlyCount>> GetMonthlyCountsAsync(DateTime month, string? companyCode = null, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await connections.OpenAsync(cancellationToken);
+        return (await connection.QueryAsync<EmployeeMonthlyCount>(new CommandDefinition(
+            "hr.spEmployee_MonthlyCounts", new { Month = new DateTime(month.Year, month.Month, 1), CompanyCode = companyCode },
+            commandType: CommandType.StoredProcedure, cancellationToken: cancellationToken))).AsList();
+    }
     public async Task<IReadOnlyList<EmployeeListItem>> GetAsync(DateTime asOfDate, string? search = null, int offset = 0, int pageSize = 50, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(offset);

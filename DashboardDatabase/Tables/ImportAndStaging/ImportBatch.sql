@@ -11,6 +11,7 @@ CREATE TABLE [hr].[ImportBatch]
     [ImportedBy] nvarchar(200) NOT NULL,
     [Status] nvarchar(30) NOT NULL,
     [RowCount] int NOT NULL,
+    [IsHistorical] bit NOT NULL CONSTRAINT [DF_ImportBatch_IsHistorical] DEFAULT (0),
     CONSTRAINT [PK_ImportBatch] PRIMARY KEY ([ImportBatchId]),
     CONSTRAINT [UQ_ImportBatch_0] UNIQUE ([SourceType], [SourceAsOfDate], [FileHash]),
     CONSTRAINT [CK_ImportBatch_1] CHECK ([Status] IN ('Staged','Review','Published')),

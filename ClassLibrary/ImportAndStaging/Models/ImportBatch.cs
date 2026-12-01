@@ -13,4 +13,5 @@ public sealed class ImportBatch
     public string ImportedBy { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
     public int RowCount { get; set; }
+    public bool IsHistorical { get; set; }
 }

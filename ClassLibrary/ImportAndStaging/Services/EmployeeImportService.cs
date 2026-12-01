@@ -9,7 +9,7 @@ public sealed class EmployeeImportService(EmployeeCsvReader reader, IEmployeeImp
 {
     public const int MaxFileSize = 5 * 1024 * 1024;
 
-    public async Task<ImportBatch> StageAsync(Stream stream, string fileName, DateTime asOfDate, string importedBy, string delimiter = ",", CancellationToken cancellationToken = default)
+    public async Task<ImportBatch> StageAsync(Stream stream, string fileName, DateTime asOfDate, string importedBy, string delimiter = ",", CancellationToken cancellationToken = default, bool isHistorical = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(importedBy);
         fileName = Path.GetFileName(fileName.Replace('\\', '/'));
@@ -28,7 +28,7 @@ public sealed class EmployeeImportService(EmployeeCsvReader reader, IEmployeeImp
         string contents;
         try { contents = new UTF8Encoding(false, true).GetString(bytes); }
         catch (DecoderFallbackException ex) { throw new InvalidDataException("Save the CSV as UTF-8 before uploading.", ex); }
-        var preview = reader.Read(contents, asOfDate, delimiter);
-        return await imports.StageAsync(fileName, Convert.ToHexString(SHA256.HashData(bytes)), asOfDate, importedBy, preview, cancellationToken);
+        var preview = reader.Read(contents, asOfDate, delimiter, isHistorical);
+        return await imports.StageAsync(fileName, Convert.ToHexString(SHA256.HashData(bytes)), asOfDate, importedBy, preview, cancellationToken, isHistorical);
     }
 }

@@ -69,6 +69,8 @@
   <ItemGroup>
     <Build Include="Schemas\hr.sql" />
     <Build Include="StoredProcedures\Employees\spEmployee_List.sql" />
+    <Build Include="StoredProcedures\Employees\spEmployeeHistory_RefreshChanges.sql" />
+    <Build Include="StoredProcedures\Employees\spEmployee_MonthlyCounts.sql" />
     <Build Include="StoredProcedures\Employees\spEmployee_Overview.sql" />
     <Build Include="StoredProcedures\Imports\spEmployeeImport_Dashboard.sql" />
     <Build Include="StoredProcedures\Imports\spEmployeeImport_Get.sql" />

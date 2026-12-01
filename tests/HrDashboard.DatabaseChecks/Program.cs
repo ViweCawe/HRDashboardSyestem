@@ -221,5 +221,75 @@ var recycledApprover = await Stage(approverHeader + "\n" + string.Join(',', recy
 await imports.PublishAsync(recycledApprover.ImportBatchId);
 Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(DISTINCT e.PersonId) FROM hr.Employment e JOIN hr.Company c ON c.CompanyId=e.CompanyId WHERE c.Code=@company AND e.EmployeeCode='CNS01'", new { company }) == 2,
     "A recycled undocumented approver code gets a separate PersonId for its new engagement");
+// Historical files can lack identity/name/attribute columns. Bind only an exact
+// already identified engagement, without rewriting current person/employment data.
+var historicalCompany = "HIST" + tag;
+var historicalCompanyCell = historicalCompany + " - Historical test company";
+var historicalId = "HIST-ID-" + tag;
+var currentMonth = new DateTime(2026, 11, 30);
+var historyBaseline = header + $"\nH001,Current{tag},Name,2020/01/01,{historicalCompanyCell},A - Active,{historicalId},2026/12/31,END - Planned,JH{tag} - Current Manager,EXEC - Executive,PERM - Permanent" +
+    $"\nH002,Second{tag},Name,2020/03/01,{historicalCompanyCell},T - Terminated,HIST-OTHER-{tag},2026/11/15,END - Ended,JH{tag} - Current Manager,OPS - Operations,PERM - Permanent";
+var currentBaseline = await Stage(historyBaseline, currentMonth);
+await imports.PublishAsync(currentBaseline.ImportBatchId);
+var historicalEmployment = await sql.ExecuteScalarAsync<long>("SELECT e.EmploymentId FROM hr.Employment e JOIN hr.Company c ON c.CompanyId=e.CompanyId WHERE c.Code=@historicalCompany AND e.EmployeeCode='H001'", new { historicalCompany });
+async Task<ImportBatch> Historical(string csv, DateTime date)
+    => await imports.StageAsync("historical-check.csv", Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(csv))), date, "database-checks", reader.Read(csv, date, isHistorical: true), isHistorical: true);
+var oldHeader = "Employee Code,Company,Date Engaged,Employee Status,First Name,Last Name,DEPARTMENT - Department";
+var septemberCsv = oldHeader + $"\nH001,{historicalCompanyCell},2020/01/01,A - Active,Former,OlderName,RET - Retail\nH002,{historicalCompanyCell},2020/03/01,A - Active,Former,OtherName,OPS - Old Operations";
+var failedOldMode = await Stage(septemberCsv, new DateTime(2026, 9, 30));
+var september = await Historical(septemberCsv, new DateTime(2026, 9, 30));
+Check(failedOldMode.Status == "Review" && september.Status == "Staged" && september.ImportBatchId == failedOldMode.ImportBatchId
+    && (await imports.GetBatchAsync(september.ImportBatchId))?.IsHistorical == true, "An older missing-ID file can be explicitly revalidated as a historical snapshot in the same batch");
+await imports.PublishAsync(september.ImportBatchId);
+Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.Employment e JOIN hr.Person p ON p.PersonId=e.PersonId WHERE e.EmploymentId=@historicalEmployment AND p.NationalId=@historicalId AND p.FirstName=@currentName AND e.TerminationDate IS NULL AND e.PlannedEndDate='20261231'", new { historicalEmployment, historicalId, currentName = "Current" + tag }) == 1,
+    "Historical backfill preserves the identified person and latest engagement end details");
+var oldMinimalHeader = "Employee Code,Company,Date Engaged,Employee Status";
+var octoberCsv = oldMinimalHeader + $"\nH001,{historicalCompanyCell},2020/01/01,A - Active\nH002,{historicalCompanyCell},2020/03/01,A - Active";
+var october = await Historical(octoberCsv, new DateTime(2026, 10, 31));
+await imports.PublishAsync(october.ImportBatchId);
+Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.EmployeeSnapshot WHERE EmploymentId=@historicalEmployment AND SnapshotDate='20261031' AND DepartmentId IS NULL AND JobTitleId IS NULL AND EmploymentTypeId IS NULL", new { historicalEmployment }) == 1,
+    "Missing historical columns remain unknown rather than being filled from today's employee data");
+Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.EmployeeImportRow WHERE ImportBatchId=@id AND JSON_VALUE(NormalizedDataJson,'$.NationalId') IS NULL AND JSON_VALUE(RawDataJson,'$.\"ID Number\"') IS NULL", new { id = october.ImportBatchId }) == 2,
+    "Historical rows retain their original missing-ID source shape without fabricated identities");
+var currentOverview = await employees.GetOverviewAsync(historicalEmployment);
+Check(currentOverview is { History.Count: 3 } && currentOverview.Employee.SnapshotDate == currentMonth && currentOverview.Employee.DepartmentName == "Executive",
+    "The latest employee view remains current after inserting older snapshots");
+Check(await sql.ExecuteScalarAsync<int>("WITH pairs AS (SELECT SnapshotId,LAG(SnapshotId) OVER (ORDER BY SnapshotDate) PreviousId FROM hr.EmployeeSnapshot WHERE EmploymentId=@historicalEmployment) SELECT COUNT(*) FROM hr.EmploymentChange c JOIN pairs p ON p.SnapshotId=c.NewSnapshotId WHERE c.EmploymentId=@historicalEmployment AND c.PreviousSnapshotId<>p.PreviousId", new { historicalEmployment }) == 0,
+    "Backfill between two snapshots repairs unconfirmed changes to compare adjacent dates");
+var monthCounts = await employees.GetMonthlyCountsAsync(currentMonth, historicalCompany);
+Check(monthCounts.Count == 2 && monthCounts[0].ActivePeople == 2 && monthCounts[1].ActivePeople == 1
+    && monthCounts[0].SnapshotDate == new DateTime(2026, 10, 31) && monthCounts[1].SnapshotDate == currentMonth,
+    "Monthly comparison uses each month's frozen status instead of today's status");
+Check((await employees.GetMonthlyCountsAsync(new DateTime(2026, 8, 1), historicalCompany)).All(m => m.SnapshotDate is null && m.ActivePeople is null),
+    "Months without imported snapshots are unavailable and are not reported as zero");
+var repeatHistorical = await Historical(octoberCsv, new DateTime(2026, 10, 31));
+await imports.PublishAsync(repeatHistorical.ImportBatchId);
+Check(repeatHistorical.ImportBatchId == october.ImportBatchId && (await employees.GetOverviewAsync(historicalEmployment))?.History.Count == 3,
+    "Repeating a historical file creates no duplicate snapshot");
+var unknownHistorical = await Historical(oldMinimalHeader + $"\nUNKNOWN,{historicalCompanyCell},2020/01/01,A - Active", new DateTime(2026, 8, 31));
+await Rejected(unknownHistorical.ImportBatchId, "no existing company/code/engagement-date match", "Unknown historical bindings block publication rather than creating an unidentified person");
+var conflictHistorical = await Historical(oldMinimalHeader + $",ID Number\nH001,{historicalCompanyCell},2020/01/01,A - Active,WRONG-{tag}", new DateTime(2026, 8, 31));
+await Rejected(conflictHistorical.ImportBatchId, "identity details conflict", "Supplied historical identities cannot conflict with the bound person");
+var sameDateHistorical = await Historical(oldMinimalHeader + $"\nH001,{historicalCompanyCell},2020/01/01,T - Terminated", new DateTime(2026, 10, 31));
+await Rejected(sameDateHistorical.ImportBatchId, "already has a snapshot for that date", "Historical mode cannot silently replace an existing same-date snapshot");
+var confirmedTransferCsv = historyBaseline.Split('\n')[0] + ",Transfer Date\n" + historyBaseline.Split('\n')[1].Replace("EXEC - Executive", "NEW - New department") + ",2026/12/15";
+var confirmedTransfer = await Stage(confirmedTransferCsv, new DateTime(2026, 12, 31));
+await imports.PublishAsync(confirmedTransfer.ImportBatchId);
+var beforeConfirmedBackfill = await Historical(oldMinimalHeader + $"\nH001,{historicalCompanyCell},2020/01/01,A - Active", new DateTime(2026, 12, 1));
+await Rejected(beforeConfirmedBackfill.ImportBatchId, "confirmed movement comparison", "Backfill cannot rewrite a confirmed movement's predecessor without HR review");
+Check((await employees.GetOverviewAsync(historicalEmployment)) is { History.Count: 4 }
+    && await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.EmployeeSnapshot WHERE EmploymentId=@historicalEmployment AND SnapshotDate='20261201'", new { historicalEmployment }) == 0,
+    "Rejected confirmed-movement backfill rolls back the inserted historical snapshot");
+var transferEdges = header + ",Transfer Date" +
+    $"\nH003,Unknown{tag},Prior,2020/01/01,{historicalCompanyCell},A - Active,EDGE-UNKNOWN-{tag},,,JH{tag} - Current Manager,EXEC - Executive,PERM - Permanent,2026/11/15" +
+    $"\nH004,Outside{tag},Interval,2020/01/01,{historicalCompanyCell},A - Active,EDGE-OUTSIDE-{tag},,,JH{tag} - Current Manager,EXEC - Executive,PERM - Permanent,2026/08/15";
+var edges = await Stage(transferEdges, currentMonth);
+await imports.PublishAsync(edges.ImportBatchId);
+var missingPriorDepartment = await Historical(oldMinimalHeader + $"\nH003,{historicalCompanyCell},2020/01/01,A - Active", new DateTime(2026, 10, 31));
+await imports.PublishAsync(missingPriorDepartment.ImportBatchId);
+var outsideInterval = await Historical(oldMinimalHeader + $",DEPARTMENT - Department\nH004,{historicalCompanyCell},2020/01/01,A - Active,RET - Retail", new DateTime(2026, 10, 31));
+await imports.PublishAsync(outsideInterval.ImportBatchId);
+Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.EmploymentChange ch JOIN hr.Employment e ON e.EmploymentId=ch.EmploymentId JOIN hr.Company c ON c.CompanyId=e.CompanyId WHERE c.Code=@historicalCompany AND e.EmployeeCode IN ('H003','H004') AND ch.ChangedField='DepartmentId' AND ch.IsConfirmed=0 AND ch.EffectiveDate IS NULL", new { historicalCompany }) == 2,
+    "Unknown historical departments and out-of-interval dates do not fabricate confirmed transfers");
 Console.WriteLine("Database behaviour checks completed. Drop the disposable database after review.");
 return 0;

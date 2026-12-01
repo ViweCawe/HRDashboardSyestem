@@ -9,7 +9,7 @@
     <nav class="hr-nav" aria-label="Main navigation">
         <NavLink href="" Match="NavLinkMatch.All"><AppIcon Name="overview" />Overview</NavLink>
         <AuthorizeView Policy="@HrPolicies.Read" Context="hrReader"><NavLink href="employees"><AppIcon Name="people" />Employees</NavLink></AuthorizeView>
-        <AuthorizeView Policy="@HrPolicies.Import" Context="hrAdmin"><NavLink href="imports/employees"><AppIcon Name="upload" />Import centre</NavLink></AuthorizeView>
+        <AuthorizeView Policy="@HrPolicies.Import" Context="hrAdmin"><NavLink href="imports"><AppIcon Name="upload" />Import centre</NavLink></AuthorizeView>
     </nav>
     <div class="hr-sidebar-note"><span class="hr-sidebar-note-icon"><AppIcon Name="shield" /></span><strong>One connected history</strong><p>Every engagement, linked to the right person.</p></div>
     <div class="hr-nav-account">

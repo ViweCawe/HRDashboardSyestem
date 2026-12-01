@@ -77,3 +77,10 @@ Read [architecture](docs/architecture.md), [database rules](docs/database.md), a
 Package references are already included. See [packages and restore troubleshooting](docs/packages.md) for the package inventory and Git Bash steps to resolve NU1100 source-mapping errors using the repository's `NuGet.Config`.
 
 To repeat Phase 1 verification in Git Bash, run `bash scripts/verify-phase-one.sh`. The database-project handoff and instance/version checks are in [database next steps](docs/database-next-steps.md).
+
+Monthly employee snapshots: choose the source as-of date explicitly in Import
+centre. Historical mode can backfill older files without ID columns by linking
+existing company/code/engagement-date records. The overview compares imported
+monthly statuses. See docs/ui-import-testing.md for the baseline-first workflow
+and its coverage limits. Leave/Hours appear in the document dropdown but remain
+disabled pending their agreed source mappings.

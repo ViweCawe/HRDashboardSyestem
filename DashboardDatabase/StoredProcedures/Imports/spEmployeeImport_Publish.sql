@@ -6,8 +6,8 @@ BEGIN
     SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;
     BEGIN TRY
         BEGIN TRANSACTION;
-        DECLARE @AsOfDate date, @Status nvarchar(30);
-        SELECT @AsOfDate = SourceAsOfDate, @Status = Status
+        DECLARE @AsOfDate date, @Status nvarchar(30), @IsHistorical bit;
+        SELECT @AsOfDate = SourceAsOfDate, @Status = Status, @IsHistorical = IsHistorical
         FROM hr.ImportBatch WITH (UPDLOCK, HOLDLOCK)
         WHERE ImportBatchId = @ImportBatchId AND SourceType = 'Employees';
         IF @Status IS NULL THROW 50001, 'Employee import batch not found.', 1;
@@ -18,7 +18,8 @@ BEGIN
             THROW 50001, 'This batch contains invalid source rows.', 1;
         IF NOT EXISTS (SELECT 1 FROM hr.EmployeeImportRow WHERE ImportBatchId = @ImportBatchId)
             THROW 50001, 'This batch has no employee rows.', 1;
-        DECLARE @RowId bigint, @Json nvarchar(max), @PersonId bigint, @EmploymentId bigint, @PreviousSnapshotId bigint, @SnapshotId bigint;
+        DECLARE @RowId bigint, @Json nvarchar(max), @PersonId bigint, @EmploymentId bigint;
+        DECLARE @SourceRowNumber int, @ReviewMessage nvarchar(2048);
         DECLARE @EmployeeCode nvarchar(30);
         DECLARE @NationalId nvarchar(30);
         DECLARE @PassportNumber nvarchar(50);
@@ -56,7 +57,6 @@ BEGIN
         DECLARE @PlannedEndDate date;
         DECLARE @IdentityExempt bit;
         DECLARE @DateOfBirth date;
-        DECLARE @TransferDate date;
         DECLARE @CompanyId int;
         DECLARE @DepartmentId int;
         DECLARE @CostCentreId int;
@@ -68,9 +68,9 @@ BEGIN
         DECLARE @RemunerationDefinitionId int;
         DECLARE @TerminationReasonId int;
         DECLARE rows_cursor CURSOR LOCAL FAST_FORWARD FOR
-            SELECT StagingRowId, NormalizedDataJson FROM hr.EmployeeImportRow WHERE ImportBatchId = @ImportBatchId ORDER BY TRY_CONVERT(date, JSON_VALUE(NormalizedDataJson, '$.DateEngaged')), SourceRowNumber;
+            SELECT StagingRowId, NormalizedDataJson, SourceRowNumber FROM hr.EmployeeImportRow WHERE ImportBatchId = @ImportBatchId ORDER BY TRY_CONVERT(date, JSON_VALUE(NormalizedDataJson, '$.DateEngaged')), SourceRowNumber;
         OPEN rows_cursor;
-        FETCH NEXT FROM rows_cursor INTO @RowId, @Json;
+        FETCH NEXT FROM rows_cursor INTO @RowId, @Json, @SourceRowNumber;
         WHILE @@FETCH_STATUS = 0
         BEGIN
             SELECT @EmployeeCode = [EmployeeCode],
@@ -105,7 +105,7 @@ BEGIN
                 @RemunerationDefinitionName = [RemunerationDefinitionName],
                 @TerminationReasonCode = [TerminationReasonCode],
                 @TerminationReasonName = [TerminationReasonName],
-                @DateEngaged = [DateEngaged], @TerminationDate = [TerminationDate], @PlannedEndDate = [PlannedEndDate], @DateOfBirth = [DateOfBirth], @TransferDate = [TransferDate]
+                @DateEngaged = [DateEngaged], @TerminationDate = [TerminationDate], @PlannedEndDate = [PlannedEndDate], @DateOfBirth = [DateOfBirth]
             FROM OPENJSON(@Json) WITH ([EmployeeCode] nvarchar(30),
                 [NationalId] nvarchar(30),
                 [PassportNumber] nvarchar(50),
@@ -141,8 +141,7 @@ BEGIN
                 [DateEngaged] date,
                 [TerminationDate] date,
                 [PlannedEndDate] date,
-                [DateOfBirth] date,
-                [TransferDate] date);
+                [DateOfBirth] date);
             IF @EmployeeStatusCode = 'A' OR @EmployeeStatusName = 'Active'
             BEGIN
                 SET @PlannedEndDate = COALESCE(@PlannedEndDate, @TerminationDate);
@@ -150,42 +149,69 @@ BEGIN
             END;
             SET @IdentityExempt = CASE WHEN UPPER(@CompanyRuleCode) = 'ESS_APPR'
                 OR (@CompanyRuleCode = '4' AND UPPER(LTRIM(RTRIM(LEFT(@CompanyRuleName, CHARINDEX(' - ', @CompanyRuleName + ' - ') - 1)))) = 'ESS_APPR') THEN 1 ELSE 0 END;
-            IF @NationalId IS NULL AND (@PassportNumber IS NULL OR @PassportCountryCode IS NULL)
-                AND NOT (@IdentityExempt = 1 AND @PassportNumber IS NULL)
-                THROW 50001, 'A row has no reliable person identifier.', 1;
-            IF @EmployeeCode IS NULL OR @CompanyCode IS NULL OR @EmployeeStatusCode IS NULL OR @DateEngaged IS NULL OR @FirstName IS NULL OR @LastName IS NULL
-                THROW 50001, 'A row is missing required employee fields.', 1;
-            SET @PersonId = NULL;
-            IF (SELECT COUNT(*) FROM hr.Person WITH (UPDLOCK, HOLDLOCK)
-                WHERE (@NationalId IS NOT NULL AND NationalId = @NationalId)
-                   OR (@PassportNumber IS NOT NULL AND PassportNumber = @PassportNumber AND PassportCountryCode = @PassportCountryCode)) > 1
-                THROW 50001, 'ID and passport match different people; HR must review the identity.', 1;
-            SELECT @PersonId = PersonId FROM hr.Person WITH (UPDLOCK, HOLDLOCK)
-            WHERE (@NationalId IS NOT NULL AND NationalId = @NationalId)
-               OR (@PassportNumber IS NOT NULL AND PassportNumber = @PassportNumber AND PassportCountryCode = @PassportCountryCode);
-            -- HR-approved ESS approvers may have no identity document. Reuse only
-            -- their exact company/code/engagement binding; never match on a name
-            -- or carry an undocumented identity across a new/recycled engagement.
-            IF @PersonId IS NULL AND @IdentityExempt = 1
+            IF @IsHistorical = 1
+            BEGIN
+                SET @PersonId = NULL;
                 SELECT @PersonId = e.PersonId FROM hr.Employment e WITH (UPDLOCK, HOLDLOCK)
                 JOIN hr.Company c ON c.CompanyId = e.CompanyId
                 WHERE c.Code = @CompanyCode AND e.EmployeeCode = @EmployeeCode AND e.DateEngaged = @DateEngaged;
-            IF @PersonId IS NULL
-            BEGIN
-                INSERT hr.Person (NationalId, PassportNumber, PassportCountryCode, FirstName, LastName, DisplayName, DateOfBirth)
-                VALUES (@NationalId, @PassportNumber, @PassportCountryCode, @FirstName, @LastName, @DisplayName, @DateOfBirth);
-                SET @PersonId = SCOPE_IDENTITY();
+                IF @PersonId IS NULL
+                BEGIN
+                    SET @ReviewMessage = CONCAT('Historical row ', @SourceRowNumber, ' has no existing company/code/engagement-date match. Import the identified employee baseline first or ask HR to review the binding.');
+                    THROW 50001, @ReviewMessage, 1;
+                END;
+                IF @EmployeeStatusCode IS NULL OR @DateEngaged IS NULL
+                    THROW 50001, 'Historical snapshot is missing its status or engagement date.', 1;
+                IF @DateEngaged > @AsOfDate
+                    THROW 50001, 'Historical engagement starts after the snapshot date.', 1;
+                IF EXISTS (SELECT 1 FROM hr.Person WHERE PersonId = @PersonId AND
+                    ((@NationalId IS NOT NULL AND NationalId IS NOT NULL AND @NationalId <> NationalId)
+                    OR (@PassportNumber IS NOT NULL AND @PassportCountryCode IS NOT NULL AND PassportNumber IS NOT NULL
+                        AND (@PassportNumber <> PassportNumber OR @PassportCountryCode <> PassportCountryCode))))
+                BEGIN
+                    SET @ReviewMessage = CONCAT('Historical row ', @SourceRowNumber, ': identity details conflict with the bound person. HR must review the source row.');
+                    THROW 50001, @ReviewMessage, 1;
+                END;
             END
             ELSE
             BEGIN
-                IF EXISTS (SELECT 1 FROM hr.Person WHERE PersonId = @PersonId AND
-                   ((NationalId IS NOT NULL AND @NationalId IS NOT NULL AND NationalId <> @NationalId)
-                    OR (PassportNumber IS NOT NULL AND @PassportNumber IS NOT NULL AND (PassportNumber <> @PassportNumber OR PassportCountryCode <> @PassportCountryCode))))
-                    THROW 50001, 'A person identifier conflicts with an existing record; HR must review it.', 1;
-                UPDATE hr.Person SET FirstName = @FirstName, LastName = @LastName, DisplayName = @DisplayName,
-                    NationalId = COALESCE(NationalId, @NationalId), PassportNumber = COALESCE(PassportNumber, @PassportNumber),
-                    PassportCountryCode = COALESCE(PassportCountryCode, @PassportCountryCode), DateOfBirth = COALESCE(@DateOfBirth, DateOfBirth)
-                WHERE PersonId = @PersonId;
+                IF @NationalId IS NULL AND (@PassportNumber IS NULL OR @PassportCountryCode IS NULL)
+                    AND NOT (@IdentityExempt = 1 AND @PassportNumber IS NULL)
+                    THROW 50001, 'A row has no reliable person identifier.', 1;
+                IF @EmployeeCode IS NULL OR @CompanyCode IS NULL OR @EmployeeStatusCode IS NULL OR @DateEngaged IS NULL OR @FirstName IS NULL OR @LastName IS NULL
+                    THROW 50001, 'A row is missing required employee fields.', 1;
+                SET @PersonId = NULL;
+                IF (SELECT COUNT(*) FROM hr.Person WITH (UPDLOCK, HOLDLOCK)
+                    WHERE (@NationalId IS NOT NULL AND NationalId = @NationalId)
+                       OR (@PassportNumber IS NOT NULL AND PassportNumber = @PassportNumber AND PassportCountryCode = @PassportCountryCode)) > 1
+                    THROW 50001, 'ID and passport match different people; HR must review the identity.', 1;
+                SELECT @PersonId = PersonId FROM hr.Person WITH (UPDLOCK, HOLDLOCK)
+                WHERE (@NationalId IS NOT NULL AND NationalId = @NationalId)
+                   OR (@PassportNumber IS NOT NULL AND PassportNumber = @PassportNumber AND PassportCountryCode = @PassportCountryCode);
+                -- HR-approved ESS approvers may have no identity document. Reuse only
+                -- their exact company/code/engagement binding; never match on a name
+                -- or carry an undocumented identity across a new/recycled engagement.
+                IF @PersonId IS NULL AND @IdentityExempt = 1
+                    SELECT @PersonId = e.PersonId FROM hr.Employment e WITH (UPDLOCK, HOLDLOCK)
+                    JOIN hr.Company c ON c.CompanyId = e.CompanyId
+                    WHERE c.Code = @CompanyCode AND e.EmployeeCode = @EmployeeCode AND e.DateEngaged = @DateEngaged;
+                IF @PersonId IS NULL
+                BEGIN
+                    INSERT hr.Person (NationalId, PassportNumber, PassportCountryCode, FirstName, LastName, DisplayName, DateOfBirth)
+                    VALUES (@NationalId, @PassportNumber, @PassportCountryCode, @FirstName, @LastName, @DisplayName, @DateOfBirth);
+                    SET @PersonId = SCOPE_IDENTITY();
+                END
+                ELSE
+                BEGIN
+                    IF EXISTS (SELECT 1 FROM hr.Person WHERE PersonId = @PersonId AND
+                       ((NationalId IS NOT NULL AND @NationalId IS NOT NULL AND NationalId <> @NationalId)
+                        OR (PassportNumber IS NOT NULL AND @PassportNumber IS NOT NULL AND (PassportNumber <> @PassportNumber OR PassportCountryCode <> @PassportCountryCode))))
+                        THROW 50001, 'A person identifier conflicts with an existing record; HR must review it.', 1;
+                    UPDATE hr.Person SET FirstName = @FirstName, LastName = @LastName, DisplayName = @DisplayName,
+                        NationalId = COALESCE(NationalId, @NationalId), PassportNumber = COALESCE(PassportNumber, @PassportNumber),
+                        PassportCountryCode = COALESCE(PassportCountryCode, @PassportCountryCode), DateOfBirth = COALESCE(@DateOfBirth, DateOfBirth)
+                    WHERE PersonId = @PersonId;
+                END;
             END;
             SET @CompanyId = NULL;
             IF @CompanyCode IS NOT NULL
@@ -196,7 +222,7 @@ BEGIN
                     INSERT hr.Company (Code, Name) VALUES (@CompanyCode, COALESCE(@CompanyName, @CompanyCode));
                     SET @CompanyId = SCOPE_IDENTITY();
                 END
-                ELSE IF @CompanyName IS NOT NULL
+                ELSE IF @IsHistorical = 0 AND @CompanyName IS NOT NULL
                     UPDATE hr.Company SET Name = @CompanyName WHERE CompanyId = @CompanyId AND Name <> @CompanyName;
             END;
             SET @DepartmentId = NULL;
@@ -208,7 +234,7 @@ BEGIN
                     INSERT hr.Department (CompanyId, Code, Name) VALUES (@CompanyId, @DepartmentCode, COALESCE(@DepartmentName, @DepartmentCode));
                     SET @DepartmentId = SCOPE_IDENTITY();
                 END
-                ELSE IF @DepartmentName IS NOT NULL
+                ELSE IF @IsHistorical = 0 AND @DepartmentName IS NOT NULL
                     UPDATE hr.Department SET Name = @DepartmentName WHERE DepartmentId = @DepartmentId AND Name <> @DepartmentName;
             END;
             SET @CostCentreId = NULL;
@@ -220,7 +246,7 @@ BEGIN
                     INSERT hr.CostCentre (CompanyId, Code, Name) VALUES (@CompanyId, @CostCentreCode, COALESCE(@CostCentreName, @CostCentreCode));
                     SET @CostCentreId = SCOPE_IDENTITY();
                 END
-                ELSE IF @CostCentreName IS NOT NULL
+                ELSE IF @IsHistorical = 0 AND @CostCentreName IS NOT NULL
                     UPDATE hr.CostCentre SET Name = @CostCentreName WHERE CostCentreId = @CostCentreId AND Name <> @CostCentreName;
             END;
             SET @JobTitleId = NULL;
@@ -232,7 +258,7 @@ BEGIN
                     INSERT hr.JobTitle (CompanyId, Code, Name) VALUES (@CompanyId, @JobTitleCode, COALESCE(@JobTitleName, @JobTitleCode));
                     SET @JobTitleId = SCOPE_IDENTITY();
                 END
-                ELSE IF @JobTitleName IS NOT NULL
+                ELSE IF @IsHistorical = 0 AND @JobTitleName IS NOT NULL
                     UPDATE hr.JobTitle SET Name = @JobTitleName WHERE JobTitleId = @JobTitleId AND Name <> @JobTitleName;
             END;
             SET @PositionId = NULL;
@@ -244,7 +270,7 @@ BEGIN
                     INSERT hr.Position (CompanyId, Code, Name) VALUES (@CompanyId, @PositionCode, COALESCE(@PositionName, @PositionCode));
                     SET @PositionId = SCOPE_IDENTITY();
                 END
-                ELSE IF @PositionName IS NOT NULL
+                ELSE IF @IsHistorical = 0 AND @PositionName IS NOT NULL
                     UPDATE hr.Position SET Name = @PositionName WHERE PositionId = @PositionId AND Name <> @PositionName;
             END;
             SET @EmployeeStatusId = NULL;
@@ -256,7 +282,7 @@ BEGIN
                     INSERT hr.EmployeeStatus (Code, Name) VALUES (@EmployeeStatusCode, COALESCE(@EmployeeStatusName, @EmployeeStatusCode));
                     SET @EmployeeStatusId = SCOPE_IDENTITY();
                 END
-                ELSE IF @EmployeeStatusName IS NOT NULL
+                ELSE IF @IsHistorical = 0 AND @EmployeeStatusName IS NOT NULL
                     UPDATE hr.EmployeeStatus SET Name = @EmployeeStatusName WHERE EmployeeStatusId = @EmployeeStatusId AND Name <> @EmployeeStatusName;
             END;
             SET @EmploymentTypeId = NULL;
@@ -268,7 +294,7 @@ BEGIN
                     INSERT hr.EmploymentType (Code, Name) VALUES (@EmploymentTypeCode, COALESCE(@EmploymentTypeName, @EmploymentTypeCode));
                     SET @EmploymentTypeId = SCOPE_IDENTITY();
                 END
-                ELSE IF @EmploymentTypeName IS NOT NULL
+                ELSE IF @IsHistorical = 0 AND @EmploymentTypeName IS NOT NULL
                     UPDATE hr.EmploymentType SET Name = @EmploymentTypeName WHERE EmploymentTypeId = @EmploymentTypeId AND Name <> @EmploymentTypeName;
             END;
             SET @CompanyRuleId = NULL;
@@ -280,7 +306,7 @@ BEGIN
                     INSERT hr.CompanyRule (CompanyId, Code, Name) VALUES (@CompanyId, @CompanyRuleCode, COALESCE(@CompanyRuleName, @CompanyRuleCode));
                     SET @CompanyRuleId = SCOPE_IDENTITY();
                 END
-                ELSE IF @CompanyRuleName IS NOT NULL
+                ELSE IF @IsHistorical = 0 AND @CompanyRuleName IS NOT NULL
                     UPDATE hr.CompanyRule SET Name = @CompanyRuleName WHERE CompanyRuleId = @CompanyRuleId AND Name <> @CompanyRuleName;
             END;
             SET @RemunerationDefinitionId = NULL;
@@ -292,7 +318,7 @@ BEGIN
                     INSERT hr.RemunerationDefinition (CompanyId, Code, Name) VALUES (@CompanyId, @RemunerationDefinitionCode, COALESCE(@RemunerationDefinitionName, @RemunerationDefinitionCode));
                     SET @RemunerationDefinitionId = SCOPE_IDENTITY();
                 END
-                ELSE IF @RemunerationDefinitionName IS NOT NULL
+                ELSE IF @IsHistorical = 0 AND @RemunerationDefinitionName IS NOT NULL
                     UPDATE hr.RemunerationDefinition SET Name = @RemunerationDefinitionName WHERE RemunerationDefinitionId = @RemunerationDefinitionId AND Name <> @RemunerationDefinitionName;
             END;
             SET @TerminationReasonId = NULL;
@@ -304,7 +330,7 @@ BEGIN
                     INSERT hr.TerminationReason (Code, Name) VALUES (@TerminationReasonCode, COALESCE(@TerminationReasonName, @TerminationReasonCode));
                     SET @TerminationReasonId = SCOPE_IDENTITY();
                 END
-                ELSE IF @TerminationReasonName IS NOT NULL
+                ELSE IF @IsHistorical = 0 AND @TerminationReasonName IS NOT NULL
                     UPDATE hr.TerminationReason SET Name = @TerminationReasonName WHERE TerminationReasonId = @TerminationReasonId AND Name <> @TerminationReasonName;
             END;
             SET @EmploymentId = NULL;
@@ -314,6 +340,7 @@ BEGIN
                 THROW 50001, 'An engagement key belongs to another person; HR must review it.', 1;
             IF @EmploymentId IS NULL
             BEGIN
+                IF @IsHistorical = 1 THROW 50001, 'Historical snapshots can only link existing engagements.', 1;
                 IF EXISTS (SELECT 1 FROM hr.Employment WHERE CompanyId = @CompanyId AND EmployeeCode = @EmployeeCode AND PersonId = @PersonId)
                     THROW 50001, 'An existing employee code has a different engagement date; do not create a duplicate engagement.', 1;
                 IF EXISTS (SELECT 1 FROM hr.Employment WHERE CompanyId = @CompanyId AND EmployeeCode = @EmployeeCode AND (TerminationDate IS NULL OR TerminationDate >= @DateEngaged))
@@ -322,50 +349,33 @@ BEGIN
                 VALUES (@PersonId, @CompanyId, @EmployeeCode, @DateEngaged, @TerminationDate, @PlannedEndDate, @TerminationReasonId, @SourceEntityCode, @ImportBatchId);
                 SET @EmploymentId = SCOPE_IDENTITY();
             END;
-            IF EXISTS (SELECT 1 FROM hr.EmployeeSnapshot WHERE EmploymentId = @EmploymentId AND SnapshotDate > @AsOfDate)
-                THROW 50001, 'An older export cannot overwrite newer employee history. Historical backfill requires review.', 1;
+            IF @IsHistorical = 0 AND EXISTS (SELECT 1 FROM hr.EmployeeSnapshot WHERE EmploymentId = @EmploymentId AND SnapshotDate > @AsOfDate)
+                THROW 50001, 'An older export cannot overwrite newer employee history. Select Historical snapshot mode to link existing engagements without updating current records.', 1;
             -- A new file cannot silently replace an already published snapshot for the same date.
             IF EXISTS (SELECT 1 FROM hr.EmployeeSnapshot WHERE EmploymentId = @EmploymentId AND SnapshotDate = @AsOfDate)
                 THROW 50001, 'This engagement already has a snapshot for that date. Use the original batch or review the correction.', 1;
+            IF @IsHistorical = 0
             UPDATE hr.Employment SET TerminationDate = @TerminationDate, PlannedEndDate = @PlannedEndDate, TerminationReasonId = @TerminationReasonId,
                 SourceEntityCode = COALESCE(@SourceEntityCode, SourceEntityCode) WHERE EmploymentId = @EmploymentId;
-            SET @PreviousSnapshotId = NULL;
-            SELECT TOP (1) @PreviousSnapshotId = SnapshotId FROM hr.EmployeeSnapshot
-            WHERE EmploymentId = @EmploymentId AND SnapshotDate < @AsOfDate ORDER BY SnapshotDate DESC;
             INSERT hr.EmployeeSnapshot (EmploymentId, SnapshotDate, DepartmentId, CostCentreId, JobTitleId, PositionId, EmploymentTypeId, EmployeeStatusId, CompanyRuleId, RemunerationDefinitionId, SourceReportsToCode, GenderCode, RacialGroupCode, Disability, TerminationDate, PlannedEndDate, TerminationReasonId, SourceBatchId)
             VALUES (@EmploymentId, @AsOfDate, @DepartmentId, @CostCentreId, @JobTitleId, @PositionId, @EmploymentTypeId, @EmployeeStatusId, @CompanyRuleId, @RemunerationDefinitionId, @SourceReportsToCode, @GenderCode, @RacialGroupCode, @Disability, @TerminationDate, @PlannedEndDate, @TerminationReasonId, @ImportBatchId);
-            SET @SnapshotId = SCOPE_IDENTITY();
-            IF @PreviousSnapshotId IS NOT NULL
-            BEGIN
-                INSERT hr.EmploymentChange (EmploymentId, PreviousSnapshotId, NewSnapshotId, ChangedField, OldValue, NewValue, ChangeType, EffectiveDate, DetectedOn, IsConfirmed, SourceBatchId)
-                SELECT @EmploymentId, @PreviousSnapshotId, @SnapshotId, v.ChangedField, v.OldValue, v.NewValue,
-                    CASE WHEN v.ChangedField IN ('DepartmentId','CostCentreId') AND @TransferDate IS NOT NULL THEN 'Transfer' ELSE 'DetectedChange' END,
-                    CASE WHEN v.ChangedField IN ('DepartmentId','CostCentreId') THEN @TransferDate END,
-                    SYSUTCDATETIME(), CASE WHEN v.ChangedField IN ('DepartmentId','CostCentreId') AND @TransferDate IS NOT NULL THEN 1 ELSE 0 END, @ImportBatchId
-                FROM hr.EmployeeSnapshot p CROSS JOIN hr.EmployeeSnapshot n
-                CROSS APPLY (VALUES ('DepartmentId', CONVERT(nvarchar(500), p.DepartmentId), CONVERT(nvarchar(500), n.DepartmentId)),
-                        ('CostCentreId', CONVERT(nvarchar(500), p.CostCentreId), CONVERT(nvarchar(500), n.CostCentreId)),
-                        ('JobTitleId', CONVERT(nvarchar(500), p.JobTitleId), CONVERT(nvarchar(500), n.JobTitleId)),
-                        ('PositionId', CONVERT(nvarchar(500), p.PositionId), CONVERT(nvarchar(500), n.PositionId)),
-                        ('EmploymentTypeId', CONVERT(nvarchar(500), p.EmploymentTypeId), CONVERT(nvarchar(500), n.EmploymentTypeId)),
-                        ('EmployeeStatusId', CONVERT(nvarchar(500), p.EmployeeStatusId), CONVERT(nvarchar(500), n.EmployeeStatusId)),
-                        ('CompanyRuleId', CONVERT(nvarchar(500), p.CompanyRuleId), CONVERT(nvarchar(500), n.CompanyRuleId)),
-                        ('RemunerationDefinitionId', CONVERT(nvarchar(500), p.RemunerationDefinitionId), CONVERT(nvarchar(500), n.RemunerationDefinitionId)),
-                        ('SourceReportsToCode', CONVERT(nvarchar(500), p.SourceReportsToCode), CONVERT(nvarchar(500), n.SourceReportsToCode)),
-                        ('GenderCode', CONVERT(nvarchar(500), p.GenderCode), CONVERT(nvarchar(500), n.GenderCode)),
-                        ('RacialGroupCode', CONVERT(nvarchar(500), p.RacialGroupCode), CONVERT(nvarchar(500), n.RacialGroupCode)),
-                        ('Disability', CONVERT(nvarchar(500), p.Disability), CONVERT(nvarchar(500), n.Disability)),
-                        ('PlannedEndDate', CONVERT(nvarchar(500), p.PlannedEndDate, 23), CONVERT(nvarchar(500), n.PlannedEndDate, 23)),
-                        ('TerminationDate', CONVERT(nvarchar(500), p.TerminationDate, 23), CONVERT(nvarchar(500), n.TerminationDate, 23)),
-                        ('TerminationReasonId', CONVERT(nvarchar(500), p.TerminationReasonId), CONVERT(nvarchar(500), n.TerminationReasonId))) v(ChangedField, OldValue, NewValue)
-                WHERE p.SnapshotId = @PreviousSnapshotId AND n.SnapshotId = @SnapshotId
-                  AND ISNULL(v.OldValue, '') <> ISNULL(v.NewValue, '');
-            END;
             UPDATE hr.EmployeeImportRow SET ResolvedEmploymentId = @EmploymentId, ValidationStatus = 'Published' WHERE StagingRowId = @RowId;
-            FETCH NEXT FROM rows_cursor INTO @RowId, @Json;
+            FETCH NEXT FROM rows_cursor INTO @RowId, @Json, @SourceRowNumber;
         END;
         CLOSE rows_cursor;
         DEALLOCATE rows_cursor;
+        DECLARE @HistoryEmploymentId bigint;
+        DECLARE history_cursor CURSOR LOCAL FAST_FORWARD FOR
+            SELECT DISTINCT ResolvedEmploymentId FROM hr.EmployeeImportRow WHERE ImportBatchId = @ImportBatchId;
+        OPEN history_cursor;
+        FETCH NEXT FROM history_cursor INTO @HistoryEmploymentId;
+        WHILE @@FETCH_STATUS = 0
+        BEGIN
+            EXEC hr.spEmployeeHistory_RefreshChanges @EmploymentId = @HistoryEmploymentId;
+            FETCH NEXT FROM history_cursor INTO @HistoryEmploymentId;
+        END;
+        CLOSE history_cursor;
+        DEALLOCATE history_cursor;
         -- Validate the final intervals too: clearing an old termination must not reactivate a recycled code.
         IF EXISTS (
             SELECT 1 FROM hr.Employment a JOIN hr.Employment b

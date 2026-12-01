@@ -8,12 +8,12 @@ namespace ClassLibrary.ImportAndStaging.Data;
 
 public sealed class EmployeeImportRepository(ISqlConnectionFactory connections) : IEmployeeImportRepository
 {
-    public async Task<ImportBatch> StageAsync(string fileName, string fileHash, DateTime asOfDate, string importedBy, EmployeeImportPreview preview, CancellationToken cancellationToken = default)
+    public async Task<ImportBatch> StageAsync(string fileName, string fileHash, DateTime asOfDate, string importedBy, EmployeeImportPreview preview, CancellationToken cancellationToken = default, bool isHistorical = false)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
         return await connection.QuerySingleAsync<ImportBatch>(new CommandDefinition("hr.spEmployeeImport_Stage", new
         {
-            FileName = fileName, FileHash = fileHash, AsOfDate = asOfDate.Date, ImportedBy = importedBy,
+            IsHistorical = isHistorical, FileName = fileName, FileHash = fileHash, AsOfDate = asOfDate.Date, ImportedBy = importedBy,
             RowsJson = JsonSerializer.Serialize(preview.Rows), IssuesJson = JsonSerializer.Serialize(preview.Issues)
         }, commandType: CommandType.StoredProcedure, cancellationToken: cancellationToken));
     }

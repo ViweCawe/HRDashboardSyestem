@@ -38,6 +38,10 @@ in so your role claims refresh. Ordinary registration alone grants no HR access.
 | Employee directory | `/employees` | HRReader or HRAdmin. |
 | Employee overview and history | `/employees/{employmentId}` | HRReader or HRAdmin. |
 
+The document dropdown separates Employee Snapshot, Leave Balances and Hours.
+Hours/leave show Coming next and cannot upload through the employee pipeline.
+The snapshot as-of date must be selected explicitly; it no longer defaults to today.
+
 The layout is responsive, with reusable page headings, metrics, status badges,
 messages and empty states. Import/employee services remain in ClassLibrary;
 Razor pages coordinate the UI rather than containing SQL. The existing three
@@ -83,7 +87,7 @@ records/import status, with no fabricated workforce metrics.
   than automatically classified as a promotion.
 - Use a different file for an already-published snapshot date: the reviewed
   correction requirement should block replacement. Older exports are also blocked
-  after newer snapshots until a backfill workflow exists.
+  after newer snapshots in normal mode; use explicit Historical mode for existing engagements.
 - Preview filters and paging apply to source rows; issues display the first 200
   with their original row numbers. National IDs and passports stay out of the preview.
 
@@ -125,3 +129,22 @@ Component/HTTP tests use synthetic repositories and are not a substitute for thi
 full browser test against your own LocalDB instance. Browser layout inspection was
 not completed in the build workspace; confirm the desktop/mobile views during
 this local test.
+
+## Compare months and import older files
+
+1. Publish the identified employee baseline in normal employee-snapshot mode.
+2. Select the complete older employee export and its actual source as-of date.
+3. Enable Historical snapshot to link existing employees without requiring IDs
+   or names in the old file. Company, code, engagement date and status must exist.
+4. Validate, review and publish. An unknown binding or a conflicting supplied ID
+   blocks publication with the row number. Add/resolve the baseline with HR first.
+5. Check the overview's Reporting month control. It compares that month with the
+   preceding month, displays each actual snapshot date and active-person count,
+   and only shows a difference when both months have data. Missing months show
+   Unavailable. Use complete lists; partial imports are not full workforce totals.
+6. Open an employee profile. The current record remains current, older snapshot
+   dates are retained, and absent historical attributes show Not supplied.
+
+Snapshots already imported under an incorrect as-of date cannot reconstruct
+missing months. A reviewed source correction is needed for an incorrectly dated
+published batch; changing the date on another upload is not a correction workflow.

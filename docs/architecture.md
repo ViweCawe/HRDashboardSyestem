@@ -32,7 +32,7 @@ Implement small end-to-end slices. Keep changes on feature branches and inspect 
 ## Next slices
 
 1. Run the database behaviour checks and HR's real export contract against an authorised development database.
-2. Add an explicit same-date correction/backfill workflow with audit and conflict review; the first slice blocks these actions.
+2. Same-date corrections still require a reviewed workflow. Explicit historical imports now link existing engagements without changing current person/engagement details; confirmed movement predecessor changes remain blocked for HR review.
 3. Confirm permanent/contract/learnership mappings and add maintained reference mappings rather than guessing from company-rule text.
 4. Implement hours import after confirming H.MM/decimal formatting and whether each category represents worked hours or paid premiums.
 5. Implement leave-balance import after confirming units and the period/YTD/cycle meaning of Taken.
@@ -61,3 +61,36 @@ Shared Razor components and shared CSS keep the sidebar, headings, status badges
 metrics and empty/error states consistent. Identity's existing authentication
 logic is retained. The optional administrator bootstrap is a local command gated
 to Development, never a public route or automatic first-user grant.
+
+## Monthly employee history
+
+The import centre at `/imports` (with `/imports/employees` retained) separates
+Employee Snapshot, Leave and Hours in its document dropdown. Only employee
+ingestion is currently enabled: hours/leave stay explicitly pending their source
+mappings. An upload cannot be staged through an unsupported source selection.
+The snapshot as-of date has no default and must be chosen explicitly.
+
+Historical mode is persisted on ImportBatch and may be changed only before
+publication. The reader permits missing identities/names; SQL binds an existing
+engagement by company, employee code and engagement date and checks any comparable
+identifiers supplied. It never creates a person/engagement or updates the current
+person, latest employment end details or existing lookup labels. Snapshot fields
+missing from the source remain null. Same-date replacement is still blocked.
+
+Publication refreshes only missing/stale adjacent snapshot comparisons. Existing
+valid comparisons retain their detection dates. A confirmed change whose previous
+snapshot would change blocks the transaction for HR review. All historical writes
+remain within the existing atomic publication transaction.
+
+The overview compares the chosen month with its predecessor using the latest
+actual imported snapshot date within each calendar month. It counts distinct
+PersonIds marked Active and engaged by that date. It does not carry today's status
+backward, use a planned end to infer termination, or report a missing month as zero.
+Counts describe records at those imported dates; complete lists are required for
+company headcount comparisons. Different source dates or partial files cannot
+establish a full board-reporting population automatically.
+
+A transfer is automatically confirmed only when both snapshot values are known
+and the supplied effective date falls after the previous snapshot and on/before
+the new one. Missing historical fields or an effective date outside that interval
+produce an unconfirmed detected change, never a fabricated confirmed transfer.

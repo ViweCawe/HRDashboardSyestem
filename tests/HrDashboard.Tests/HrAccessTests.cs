@@ -21,6 +21,9 @@ public sealed class HrAccessTests
     [Theory]
     [InlineData("/employees", null, HttpStatusCode.Unauthorized)]
     [InlineData("/employees/1", null, HttpStatusCode.Unauthorized)]
+    [InlineData("/imports", null, HttpStatusCode.Unauthorized)]
+    [InlineData("/imports", "OrdinaryUser", HttpStatusCode.Forbidden)]
+    [InlineData("/imports", "HRAdmin", HttpStatusCode.OK)]
     [InlineData("/imports/employees", null, HttpStatusCode.Unauthorized)]
     [InlineData("/employees", "OrdinaryUser", HttpStatusCode.Forbidden)]
     [InlineData("/imports/employees", "HRReader", HttpStatusCode.Forbidden)]
@@ -44,7 +47,7 @@ public sealed class HrAccessTests
         {
             var expectedContent = path switch
             {
-                "/imports/employees" => "Import centre",
+                "/imports/employees" or "/imports" => "Import centre",
                 "/employees/1" => "Employee engagement not found.",
                 _ => "All employment engagements"
             };
@@ -91,7 +94,7 @@ public sealed class HrAccessTests
             new() { ImportBatchId = 43, FileName = "employees-previous.csv", SourceAsOfDate = new(2026, 6, 30), RowCount = 1, Status = "Published" }
         ]);
         public Task<IReadOnlyList<ImportIssue>> GetIssuesAsync(long batchId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ImportIssue>>(batchId == 42 ? [new() { SourceRowNumber = 2, SourceField = "ID Number", Message = "Supply a reliable person identifier.", Severity = "Error" }] : []);
-        public Task<ImportBatch> StageAsync(string fileName, string fileHash, DateTime asOfDate, string importedBy, EmployeeImportPreview preview, CancellationToken cancellationToken = default)
+        public Task<ImportBatch> StageAsync(string fileName, string fileHash, DateTime asOfDate, string importedBy, EmployeeImportPreview preview, CancellationToken cancellationToken = default, bool isHistorical = false)
             => Task.FromResult(new ImportBatch { ImportBatchId = preview.Issues.Count > 0 ? 42 : 41, Status = preview.Issues.Count > 0 ? "Review" : "Staged" });
         public Task<EmployeeImportBatchSummary?> GetBatchAsync(long batchId, CancellationToken cancellationToken = default) => Task.FromResult(batchId is 41 or 42 or 43 or 44 ? new EmployeeImportBatchSummary
         { ImportBatchId = batchId, FileName = "employee-export.csv", SourceAsOfDate = new DateTime(2026, 7, 31), Status = Status(batchId), RowCount = 1, ValidRowCount = batchId == 42 ? 0 : 1, InvalidRowCount = batchId == 42 ? 1 : 0, IssueCount = batchId == 42 ? 1 : 0, PublishedRowCount = Status(batchId) == "Published" ? 1 : 0 } : null);
@@ -106,8 +109,17 @@ public sealed class HrAccessTests
         private string Status(long id) => id == 42 ? "Review" : id == 43 || published.Contains(id) ? "Published" : "Staged";
     }
 
-    private sealed class FixtureEmployeeRepository : IEmployeeRepository
+    internal sealed class FixtureEmployeeRepository : IEmployeeRepository
     {
+        public bool HasMonthlySnapshots { get; set; } = true;
+        public Task<IReadOnlyList<EmployeeMonthlyCount>> GetMonthlyCountsAsync(DateTime month, string? companyCode = null, CancellationToken cancellationToken = default)
+        {
+            var first = new DateTime(month.Year, month.Month, 1);
+            return Task.FromResult<IReadOnlyList<EmployeeMonthlyCount>>([
+                new() { MonthStart = first.AddMonths(-1), SnapshotDate = HasMonthlySnapshots ? first.AddDays(-1) : null, ActivePeople = HasMonthlySnapshots ? 2 : null, SnapshotRecords = HasMonthlySnapshots ? 3 : null },
+                new() { MonthStart = first, SnapshotDate = HasMonthlySnapshots ? first.AddMonths(1).AddDays(-1) : null, ActivePeople = HasMonthlySnapshots ? 3 : null, SnapshotRecords = HasMonthlySnapshots ? 4 : null }
+            ]);
+        }
         private static EmployeeListItem Employee => new() { PersonId = 1, EmploymentId = 101, EmployeeCode = "EX002", DisplayName = "Alex Example", CompanyName = "Demonstration Company", DateEngaged = new(2026, 2, 1), PlannedEndDate = new(2026, 12, 31), SnapshotDate = new(2026, 7, 31), StatusName = "Active", DepartmentName = "Operations", JobTitleName = "Supervisor", EmploymentTypeName = "Permanent" };
         public Task<IReadOnlyList<EmployeeListItem>> GetAsync(DateTime asOfDate, string? search = null, int offset = 0, int pageSize = 50, CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<EmployeeListItem>>([Employee, new() { PersonId = 2, EmploymentId = 102, EmployeeCode = "EX001", DisplayName = "Jordan Sample", CompanyName = "Demonstration Company", DateEngaged = new(2026, 3, 1), SnapshotDate = new(2026, 7, 31), StatusName = "Active", DepartmentName = "Retail", JobTitleName = "Administrator", EmploymentTypeName = "Contract" }]);

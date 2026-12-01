@@ -241,6 +241,27 @@ public sealed class EmployeeCsvReaderTests
         var csv = Header + ",Passport No,Passport Country Code\n" + ValidRow.Replace("TEST-ID-001", "") + ",PASS-001,12";
         Assert.Contains(reader.Read(csv, AsOf).Issues, i => i.RuleCode == "MissingPassportCountry");
     }
+    [Fact] public void HistoricalModeCanOmitIdentityNamesAndOtherOptionalColumns()
+    {
+        var csv = "Employee Code,Company,Date Engaged,Employee Status\nC001,001 - Company,2020/02/01,A - Active";
+        var preview = reader.Read(csv, AsOf, isHistorical: true);
+        Assert.Empty(preview.Issues);
+        Assert.Null(Data(preview).NationalId);
+        Assert.Null(Data(preview).FirstName);
+        Assert.Null(Data(preview).DepartmentCode);
+        Assert.Throws<InvalidDataException>(() => reader.Read(csv, AsOf));
+    }
+    [Fact] public void HistoricalModeStillRequiresTheExactEngagementBinding()
+    {
+        var preview = reader.Read(Header + "\n" + ValidRow.Replace("01/02/2020", ""), AsOf, isHistorical: true);
+        Assert.Contains(preview.Issues, i => i.SourceField == "Date Engaged" && i.RuleCode == "Required");
+    }
+    [Fact] public void HistoricalModeDoesNotGuessAnIssuingCountry()
+    {
+        var preview = reader.Read(Header + ",Passport No\n" + ValidRow.Replace("TEST-ID-001", "") + ",PASSPORT-001", AsOf, isHistorical: true);
+        Assert.Empty(preview.Issues);
+        Assert.Null(Data(preview).PassportCountryCode);
+    }
     private EmployeeImportPreview Read(string rows) => reader.Read(Header + "\n" + rows, AsOf);
     private static EmployeeImportRecord Data(EmployeeImportPreview preview) => JsonSerializer.Deserialize<EmployeeImportRecord>(preview.Rows[0].NormalizedDataJson)!;
 }

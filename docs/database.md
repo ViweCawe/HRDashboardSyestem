@@ -24,7 +24,7 @@ ImportBatch has a unique source type + as-of date + SHA-256 file hash. Staging r
 
 Publication uses a serializable SQL transaction, batch locks, indexed matching keys and XACT_ABORT. A conflict rolls back every person, engagement, lookup, snapshot and change in that publication. The staged batch remains available for review. An exact already-published batch is a no-op. Concurrent conflicting imports may deadlock; the transaction rolls back and the operator can retry.
 
-The initial implementation intentionally rejects a different file that would overwrite an already-published engagement snapshot on the same date, and rejects older exports after newer snapshots. A reviewed correction/backfill workflow must precede enabling those actions. Missing employees never trigger automatic deletion or termination. Source corrections are made in Sage and re-exported, with the applicable correction workflow.
+Publication rejects a different file that would overwrite an already-published engagement snapshot on the same date. Normal imports reject older exports after newer snapshots. Explicit historical mode can backfill existing company/code/engagement bindings without updating current person or engagement details; a confirmed movement predecessor change still requires HR review. Same-date corrections remain a separate reviewed workflow. Missing employees never trigger automatic deletion or termination. Source corrections are made in Sage and re-exported, with the applicable correction workflow.
 
 ## Hours and leave foundation
 

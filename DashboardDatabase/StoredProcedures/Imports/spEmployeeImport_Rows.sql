@@ -8,7 +8,7 @@ BEGIN
     -- Expose only review fields. IDs, passports and complete raw JSON stay out of the page.
     SELECT r.SourceRowNumber, r.ValidationStatus, r.ResolvedEmploymentId,
         JSON_VALUE(r.NormalizedDataJson, '$.EmployeeCode') EmployeeCode,
-        COALESCE(JSON_VALUE(r.NormalizedDataJson, '$.DisplayName'), CONCAT(JSON_VALUE(r.NormalizedDataJson, '$.FirstName'), ' ', JSON_VALUE(r.NormalizedDataJson, '$.LastName'))) DisplayName,
+        COALESCE(JSON_VALUE(r.NormalizedDataJson, '$.DisplayName'), NULLIF(LTRIM(RTRIM(CONCAT(JSON_VALUE(r.NormalizedDataJson, '$.FirstName'), ' ', JSON_VALUE(r.NormalizedDataJson, '$.LastName')))), '')) DisplayName,
         COALESCE(CONVERT(nvarchar(10), TRY_CONVERT(date, JSON_VALUE(r.NormalizedDataJson, '$.DateEngaged')), 103), JSON_VALUE(r.RawDataJson, '$."Date Engaged"')) DateEngagedText,
         JSON_VALUE(r.NormalizedDataJson, '$.CompanyName') CompanyName,
         JSON_VALUE(r.NormalizedDataJson, '$.DepartmentName') DepartmentName,
