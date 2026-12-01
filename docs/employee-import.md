@@ -7,8 +7,8 @@ The following required fields describe normal imports; the historical-mode excep
 | Column | Handling |
 | --- | --- |
 | Employee Code, First Name, Last Name, Date Engaged, Company, Employee Status | Required headings and required values. |
-| ID Number | Person match identifier. Required unless a passport plus issuing country is supplied or the approved ESS approver exception applies. N/A means this field is unused. |
-| Passport No, Passport Country Code | Optional alternative identity; two-letter country required whenever a passport is supplied. N/A in the unused passport/country field is normalized to null; country may need to be added for real passport-only records. |
+| ID Number | Person match identifier. Required unless an HR-validated passport number is supplied or the approved ESS approver exception applies. N/A means this field is unused. |
+| Passport No, Passport Country Code | Passport numbers are accepted as supplied by HR without document-format or country validation. Country is optional metadata. N/A in an unused passport/country field is normalized to null. |
 | Display Name, Date of Birth, Entity Code | Optional; missing DOB/type/entity values are not invented. |
 | Job Title, Primary Position | Parsed as source code and label. |
 | COST_CENTRE - Cost Centre, DEPARTMENT - Department | Parsed as source code and label. |
@@ -25,7 +25,7 @@ The export can contain active and terminated engagements together. Different lea
 
 `examples/employees.csv` uses invented names and non-production test identity values. It demonstrates one person returning under a new employee code, and an old code subsequently allocated to someone else. Replace only with approved synthetic identifiers when testing more specific national-ID validation later.
 
-Known placeholder IDs (for example UNKNOWN or all-zero IDs) require review. N/A is treated as an unused field; another valid identity is still required. The first slice does not validate national-ID checksums or obtain DOB from an ID; identity corrections and country-specific validation need an agreed HR contract. The review screen displays the first 200 issues while all issues remain stored and block publication.
+Known placeholder national IDs (for example UNKNOWN or all-zero IDs) require review. N/A is treated as an unused field; another valid identity is still required. The first slice does not validate national-ID checksums or obtain DOB from an ID; HR owns passport validation; identity corrections still require an agreed review workflow. The review screen displays the first 200 issues while all issues remain stored and block publication.
 
 Re-uploading the same file and as-of date returns the same batch. An unpublished
 Review batch is revalidated when the parser produces changed results: the original
@@ -44,14 +44,14 @@ Changes to either date remain detected changes, with the original source preserv
 
 Only literal N/A (case-insensitive, ignoring surrounding spaces) is treated as an
 unused identity value. Outside the approved ESS approver exception, if both
-identity fields are blank/N/A, publication remains blocked. A real passport still needs a two-letter issuing country. Other placeholder
-IDs continue to require review. Original N/A text is retained in source JSON.
+identity fields are blank/N/A, publication remains blocked. Passport country is not required. Other placeholder
+national IDs continue to require review. Original N/A text is retained in source JSON.
 
 HR-approved identity exception: Company Rule `ESS_APPR - ESS Approvers` or
 `4 - ESS_APPR - ESS Approvers` may omit ID/passport documents. Numeric rule 4
 alone, other consultant labels and other rule codes do not grant this exception.
-Actual supplied passports still need their issuing country; invalid placeholder
-identities still need review. Ordinary missing-document rules remain enforced
+Actual supplied passports are accepted without an issuing country; invalid
+placeholder national IDs still need review. Ordinary missing-document rules remain enforced
 by both the reader and SQL publication.
 
 An undocumented approver receives an internal PersonId. Later exports reuse only
@@ -76,7 +76,7 @@ list snapshot, choose the original export as-of date, and enable **Historical
 snapshot — link existing employees only** for an older file. Historical CSVs need
 Employee Code, Company, Date Engaged and Employee Status; names, IDs, DOB,
 department and other attributes may be absent. No source attributes are invented.
-A partial passport without country is not used for person matching in this mode.
+Historical matching uses the existing engagement binding; supplied passport numbers can be compared without requiring country.
 
 SQL resolves only the exact existing company/code/engagement binding. Unknown
 bindings or conflicting comparable IDs block the entire publication for review,
@@ -91,3 +91,24 @@ file/date reimport returns the original batch with no mode/fact changes. Histori
 mode permits older dates but never replaces a snapshot on the same date. Normal
 mode continues to reject older exports. Confirmed movement comparisons that would
 need a new predecessor require HR review; they are never silently rewritten.
+
+## HR-validated passport values
+
+The HR team validates passport documents. This importer preserves the supplied
+passport text, including case, leading zeros, punctuation and internal spaces.
+It does not require a country column, invent a country or run passport-format
+checks. Existing N/A-as-unused behaviour remains. Storage length limits still
+prevent truncation; raw source values are retained.
+
+Person resolution prefers a known national ID or the exact existing engagement
+binding, then a unique exact passport-text match. Optional country text is metadata,
+not a required identity key. Country metadata is stored without uppercasing or
+two-letter validation. The previous country-required constraint and passport/country
+unique index are removed; a nonunique passport-number index supports lookup.
+A passport number that matches multiple people requires a known binding or HR
+review, and conflicting supplied identifiers never silently merge people.
+
+After pulling, rerun database setup to replace the old SQL requirement. Re-upload
+the same export and source date to revalidate an unpublished Review batch and
+clear the obsolete MissingPassportCountry findings. Published snapshots remain
+unchanged.

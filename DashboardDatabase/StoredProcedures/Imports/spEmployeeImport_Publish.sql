@@ -23,7 +23,9 @@ BEGIN
         DECLARE @EmployeeCode nvarchar(30);
         DECLARE @NationalId nvarchar(30);
         DECLARE @PassportNumber nvarchar(50);
-        DECLARE @PassportCountryCode nvarchar(2);
+        DECLARE @PassportCountryCode nvarchar(100);
+        DECLARE @BoundPersonId bigint;
+        DECLARE @PassportMatches TABLE (PersonId bigint PRIMARY KEY);
         DECLARE @FirstName nvarchar(100);
         DECLARE @LastName nvarchar(100);
         DECLARE @DisplayName nvarchar(200);
@@ -109,7 +111,7 @@ BEGIN
             FROM OPENJSON(@Json) WITH ([EmployeeCode] nvarchar(30),
                 [NationalId] nvarchar(30),
                 [PassportNumber] nvarchar(50),
-                [PassportCountryCode] nvarchar(2),
+                [PassportCountryCode] nvarchar(100),
                 [FirstName] nvarchar(100),
                 [LastName] nvarchar(100),
                 [DisplayName] nvarchar(200),
@@ -166,8 +168,8 @@ BEGIN
                     THROW 50001, 'Historical engagement starts after the snapshot date.', 1;
                 IF EXISTS (SELECT 1 FROM hr.Person WHERE PersonId = @PersonId AND
                     ((@NationalId IS NOT NULL AND NationalId IS NOT NULL AND @NationalId <> NationalId)
-                    OR (@PassportNumber IS NOT NULL AND @PassportCountryCode IS NOT NULL AND PassportNumber IS NOT NULL
-                        AND (@PassportNumber <> PassportNumber OR @PassportCountryCode <> PassportCountryCode))))
+                    OR (@PassportNumber IS NOT NULL AND PassportNumber IS NOT NULL
+                        AND (PassportNumber COLLATE Latin1_General_100_BIN2 <> @PassportNumber COLLATE Latin1_General_100_BIN2 OR DATALENGTH(PassportNumber) <> DATALENGTH(@PassportNumber)))))
                 BEGIN
                     SET @ReviewMessage = CONCAT('Historical row ', @SourceRowNumber, ': identity details conflict with the bound person. HR must review the source row.');
                     THROW 50001, @ReviewMessage, 1;
@@ -175,26 +177,33 @@ BEGIN
             END
             ELSE
             BEGIN
-                IF @NationalId IS NULL AND (@PassportNumber IS NULL OR @PassportCountryCode IS NULL)
-                    AND NOT (@IdentityExempt = 1 AND @PassportNumber IS NULL)
+                IF @NationalId IS NULL AND @PassportNumber IS NULL AND @IdentityExempt = 0
                     THROW 50001, 'A row has no reliable person identifier.', 1;
                 IF @EmployeeCode IS NULL OR @CompanyCode IS NULL OR @EmployeeStatusCode IS NULL OR @DateEngaged IS NULL OR @FirstName IS NULL OR @LastName IS NULL
                     THROW 50001, 'A row is missing required employee fields.', 1;
                 SET @PersonId = NULL;
-                IF (SELECT COUNT(*) FROM hr.Person WITH (UPDLOCK, HOLDLOCK)
-                    WHERE (@NationalId IS NOT NULL AND NationalId = @NationalId)
-                       OR (@PassportNumber IS NOT NULL AND PassportNumber = @PassportNumber AND PassportCountryCode = @PassportCountryCode)) > 1
-                    THROW 50001, 'ID and passport match different people; HR must review the identity.', 1;
-                SELECT @PersonId = PersonId FROM hr.Person WITH (UPDLOCK, HOLDLOCK)
-                WHERE (@NationalId IS NOT NULL AND NationalId = @NationalId)
-                   OR (@PassportNumber IS NOT NULL AND PassportNumber = @PassportNumber AND PassportCountryCode = @PassportCountryCode);
-                -- HR-approved ESS approvers may have no identity document. Reuse only
-                -- their exact company/code/engagement binding; never match on a name
-                -- or carry an undocumented identity across a new/recycled engagement.
-                IF @PersonId IS NULL AND @IdentityExempt = 1
-                    SELECT @PersonId = e.PersonId FROM hr.Employment e WITH (UPDLOCK, HOLDLOCK)
+                SET @BoundPersonId = NULL;
+                DELETE FROM @PassportMatches;
+                IF @PassportNumber IS NOT NULL
+                    INSERT @PassportMatches SELECT PersonId FROM hr.Person WITH (UPDLOCK, HOLDLOCK)
+                    WHERE PassportNumber COLLATE Latin1_General_100_BIN2 = @PassportNumber COLLATE Latin1_General_100_BIN2
+                        AND DATALENGTH(PassportNumber) = DATALENGTH(@PassportNumber);
+                IF @NationalId IS NOT NULL
+                    SELECT @PersonId = PersonId FROM hr.Person WITH (UPDLOCK, HOLDLOCK) WHERE NationalId = @NationalId;
+                SELECT @BoundPersonId = e.PersonId FROM hr.Employment e WITH (UPDLOCK, HOLDLOCK)
                     JOIN hr.Company c ON c.CompanyId = e.CompanyId
                     WHERE c.Code = @CompanyCode AND e.EmployeeCode = @EmployeeCode AND e.DateEngaged = @DateEngaged;
+                IF @PersonId IS NOT NULL AND @BoundPersonId IS NOT NULL AND @PersonId <> @BoundPersonId
+                    THROW 50001, 'An engagement key belongs to another person; HR must review it.', 1;
+                SET @PersonId = COALESCE(@PersonId, @BoundPersonId);
+                IF @PersonId IS NULL
+                BEGIN
+                    IF (SELECT COUNT(*) FROM @PassportMatches) > 1
+                        THROW 50001, 'This passport number matches multiple people. HR must confirm the person binding; no records were merged.', 1;
+                    SELECT @PersonId = PersonId FROM @PassportMatches;
+                END
+                ELSE IF EXISTS (SELECT 1 FROM @PassportMatches) AND NOT EXISTS (SELECT 1 FROM @PassportMatches WHERE PersonId = @PersonId)
+                    THROW 50001, 'ID and passport match different people; HR must review the identity.', 1;
                 IF @PersonId IS NULL
                 BEGIN
                     INSERT hr.Person (NationalId, PassportNumber, PassportCountryCode, FirstName, LastName, DisplayName, DateOfBirth)
@@ -205,7 +214,7 @@ BEGIN
                 BEGIN
                     IF EXISTS (SELECT 1 FROM hr.Person WHERE PersonId = @PersonId AND
                        ((NationalId IS NOT NULL AND @NationalId IS NOT NULL AND NationalId <> @NationalId)
-                        OR (PassportNumber IS NOT NULL AND @PassportNumber IS NOT NULL AND (PassportNumber <> @PassportNumber OR PassportCountryCode <> @PassportCountryCode))))
+                        OR (PassportNumber IS NOT NULL AND @PassportNumber IS NOT NULL AND (PassportNumber COLLATE Latin1_General_100_BIN2 <> @PassportNumber COLLATE Latin1_General_100_BIN2 OR DATALENGTH(PassportNumber) <> DATALENGTH(@PassportNumber)))))
                         THROW 50001, 'A person identifier conflicts with an existing record; HR must review it.', 1;
                     UPDATE hr.Person SET FirstName = @FirstName, LastName = @LastName, DisplayName = @DisplayName,
                         NationalId = COALESCE(NationalId, @NationalId), PassportNumber = COALESCE(PassportNumber, @PassportNumber),

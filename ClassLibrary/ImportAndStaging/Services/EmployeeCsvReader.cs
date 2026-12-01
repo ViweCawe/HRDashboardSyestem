@@ -60,7 +60,7 @@ public sealed class EmployeeCsvReader
             var record = new EmployeeImportRecord
             {
                 EmployeeCode = Get("Employee Code"), NationalId = IdentityValue("ID Number"),
-                PassportNumber = IdentityValue("Passport No"), PassportCountryCode = IdentityValue("Passport Country Code")?.ToUpperInvariant(),
+                PassportNumber = IdentityValue("Passport No"), PassportCountryCode = IdentityValue("Passport Country Code"),
                 FirstName = Get("First Name"), LastName = Get("Last Name"), DisplayName = Get("Display Name"),
                 SourceEntityCode = Get("Entity Code"), DateEngaged = Date("Date Engaged"),
                 TerminationDate = Date("Termination Date"), DateOfBirth = Date("Date of Birth"),
@@ -84,12 +84,9 @@ public sealed class EmployeeCsvReader
                 if (value is null && !(isHistorical && (field is "First Name" or "Last Name"))) Issue(field, "Required", "A required value is missing.");
             if (Get("Date Engaged") is null) Issue("Date Engaged", "Required", "An engagement date is required.");
             if (!isHistorical && record.NationalId is null && record.PassportNumber is null && !HasIdentityExemption(record))
-                Issue("ID Number", "MissingIdentity", "Supply an ID number or a passport and country; names alone cannot match a person.");
+                Issue("ID Number", "MissingIdentity", "Supply an ID number or an HR-validated passport number; names alone cannot match a person.");
             if (record.NationalId is not null && new[] { "UNKNOWN", "N/A", "NA", "NONE", "NULL", "NOT PROVIDED", "0", "0000000000000" }.Contains(record.NationalId, StringComparer.OrdinalIgnoreCase))
                 Issue("ID Number", "InvalidIdentity", "A placeholder cannot identify a person; provide a valid source identifier.");
-            if (record.PassportNumber is not null && (!isHistorical || record.PassportCountryCode is not null)
-                && (record.PassportCountryCode?.Length != 2 || !record.PassportCountryCode.All(char.IsAsciiLetter)))
-                Issue("Passport Country Code", "MissingPassportCountry", "A two-letter issuing country is required when a passport is supplied.");
             if (record.TerminationDate < record.DateEngaged) Issue("Termination Date", "InvalidRange", "Termination cannot precede engagement.");
             if (record.DateOfBirth > asOfDate.Date || record.DateOfBirth > record.DateEngaged)
                 Issue("Date of Birth", "InvalidRange", "Date of birth cannot follow the reporting or engagement date.");
@@ -131,7 +128,7 @@ public sealed class EmployeeCsvReader
         if (r.EmployeeCode?.Length > 30) issue(nameof(r.EmployeeCode), 30);
         if (r.NationalId?.Length > 30) issue(nameof(r.NationalId), 30);
         if (r.PassportNumber?.Length > 50) issue(nameof(r.PassportNumber), 50);
-        if (r.PassportCountryCode?.Length > 2) issue(nameof(r.PassportCountryCode), 2);
+        if (r.PassportCountryCode?.Length > 100) issue(nameof(r.PassportCountryCode), 100);
         if (r.FirstName?.Length > 100) issue(nameof(r.FirstName), 100);
         if (r.LastName?.Length > 100) issue(nameof(r.LastName), 100);
         if (r.DisplayName?.Length > 200) issue(nameof(r.DisplayName), 200);

@@ -204,11 +204,11 @@ var ordinaryMissing = reader.Read(ordinaryMissingCsv, firstDate);
 var forgedValid = new EmployeeImportPreview([ordinaryMissing.Rows[0] with { ValidationStatus = "Valid" }], []);
 var ordinaryBatch = await imports.StageAsync("ordinary-no-id.csv", Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(ordinaryMissingCsv))), firstDate, "database-checks", forgedValid);
 await Rejected(ordinaryBatch.ImportBatchId, "no reliable person identifier", "SQL publication enforces the missing-ID exception even if client validation is bypassed");
-var incompletePassport = JsonSerializer.Deserialize<EmployeeImportRecord>(approverPreview.Rows[0].NormalizedDataJson)!;
-incompletePassport.EmployeeCode = "CNSPASS"; incompletePassport.PassportNumber = "NO-COUNTRY-" + tag;
-var passportPayload = new EmployeeImportPreview([approverPreview.Rows[0] with { NormalizedDataJson = JsonSerializer.Serialize(incompletePassport) }], []);
-var passportBatch = await imports.StageAsync("approver-incomplete-passport.csv", Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("incomplete-passport-" + tag))), firstDate, "database-checks", passportPayload);
-await Rejected(passportBatch.ImportBatchId, "no reliable person identifier", "The approver exception does not publish a provided passport with no issuing country");
+var noCountryPassportCsv = approverHeader + ",Passport No\n" + string.Join(',', approverCells).Replace("CNS01", "CNSPASS") + ",NO-COUNTRY-" + tag;
+var passportBatch = await Stage(noCountryPassportCsv, firstDate);
+await imports.PublishAsync(passportBatch.ImportBatchId);
+Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.Person WHERE PassportNumber=@number AND PassportCountryCode IS NULL", new { number = "NO-COUNTRY-" + tag }) == 1,
+    "An HR-validated approver passport publishes without an issuing country");
 var verifiedApprover = await Stage(approverCsv.Replace(",N/A,", ",VERIFIED-" + tag + ","), new DateTime(2026, 9, 15));
 await imports.PublishAsync(verifiedApprover.ImportBatchId);
 Check(await sql.ExecuteScalarAsync<string>("SELECT NationalId FROM hr.Person WHERE PersonId=@approverPerson", new { approverPerson }) == "VERIFIED-" + tag,
@@ -291,5 +291,39 @@ var outsideInterval = await Historical(oldMinimalHeader + $",DEPARTMENT - Depart
 await imports.PublishAsync(outsideInterval.ImportBatchId);
 Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.EmploymentChange ch JOIN hr.Employment e ON e.EmploymentId=ch.EmploymentId JOIN hr.Company c ON c.CompanyId=e.CompanyId WHERE c.Code=@historicalCompany AND e.EmployeeCode IN ('H003','H004') AND ch.ChangedField='DepartmentId' AND ch.IsConfirmed=0 AND ch.EffectiveDate IS NULL", new { historicalCompany }) == 2,
     "Unknown historical departments and out-of-interval dates do not fabricate confirmed transfers");
+// HR owns document validation. Store the passport text as supplied and permit a
+// missing country in ordinary imports, reappointments and repeated exports.
+var hrPassport = "000pA-12/34 " + tag;
+var passportOnlyHeader = header + ",Passport No";
+var passportOnlyRows = $"PPOLD,Passport{tag},Example,2020/01/01,{company} - {companyName},T - Terminated,N/A,2025/12/31,END - Ended,A001 - Administrator,OPS - Operations,CON - Contract,{hrPassport}\n" +
+    $"PPNEW,Passport{tag},Example,2026/07/01,{company} - {companyName},A - Active,N/A,,,A001 - Administrator,OPS - Operations,CON - Contract,{hrPassport}";
+var passportOnly = await Stage(passportOnlyHeader + "\n" + passportOnlyRows, firstDate);
+await imports.PublishAsync(passportOnly.ImportBatchId);
+Check(await sql.ExecuteScalarAsync<string>("SELECT PassportNumber FROM hr.Person WHERE PassportNumber=@hrPassport", new { hrPassport }) == hrPassport,
+    "Ordinary HR passport-only imports preserve case, leading zeros, punctuation and internal spaces with no country");
+Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(DISTINCT e.PersonId) FROM hr.Employment e JOIN hr.Company c ON c.CompanyId=e.CompanyId WHERE c.Code=@company AND e.EmployeeCode IN ('PPOLD','PPNEW')", new { company }) == 1,
+    "A unique HR passport number links reappointments without requiring a country");
+Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.Person WHERE PassportNumber=@hrPassport AND PassportCountryCode IS NULL AND NationalId IS NULL", new { hrPassport }) == 1,
+    "No issuing country or national ID is invented for a passport holder");
+var laterPassport = await Stage(passportOnlyHeader + "\n" + passportOnlyRows, firstDate.AddMonths(1));
+await imports.PublishAsync(laterPassport.ImportBatchId);
+Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.Person WHERE PassportNumber=@hrPassport", new { hrPassport }) == 1,
+    "Repeated passport-only exports reuse the same person");
+var passportMetadata = await Stage(passportOnlyHeader + ",Passport Country Code\n" + passportOnlyRows.Replace("\n", ",south africa\n") + ",south africa", firstDate.AddMonths(2));
+await imports.PublishAsync(passportMetadata.ImportBatchId);
+Check(await sql.ExecuteScalarAsync<string>("SELECT PassportCountryCode FROM hr.Person WHERE PassportNumber=@hrPassport", new { hrPassport }) == "south africa",
+    "Optional HR country text is retained without uppercasing or two-letter validation");
+var conflictingDocuments = await Stage(passportOnlyHeader + $"\nPPCONFLICT,Another,Person,2026/07/01,{company} - {companyName},A - Active,{planId},,,A001 - Administrator,OPS - Operations,CON - Contract,{hrPassport}", firstDate);
+await Rejected(conflictingDocuments.ImportBatchId, "ID and passport match different people", "Accepting HR passport text does not merge conflicting identified people");
+var sharedPassport = "SHARED-" + tag;
+var boundPerson = await sql.ExecuteScalarAsync<long>("INSERT hr.Person (PassportNumber,FirstName,LastName) OUTPUT inserted.PersonId VALUES (@sharedPassport,'AmbiguousOne','Example')", new { sharedPassport });
+await sql.ExecuteAsync("INSERT hr.Person (PassportNumber,FirstName,LastName) VALUES (@sharedPassport,'AmbiguousTwo','Example')", new { sharedPassport });
+var ambiguousPassport = await Stage(passportOnlyHeader + $"\nPPAMB,Another,Person,2020/01/01,{company} - {companyName},A - Active,N/A,,,A001 - Administrator,OPS - Operations,CON - Contract,{sharedPassport}", firstDate);
+await Rejected(ambiguousPassport.ImportBatchId, "matches multiple people", "An ambiguous passport number requires a known person binding rather than an automatic merge");
+await sql.ExecuteAsync("INSERT hr.Employment (PersonId,CompanyId,EmployeeCode,DateEngaged,CreatedBatchId) SELECT @boundPerson,CompanyId,'PPBOUND','20200101',@batch FROM hr.Company WHERE Code=@company", new { boundPerson, company, batch = first.ImportBatchId });
+var boundPassport = await Stage(passportOnlyHeader + $"\nPPBOUND,Known,Person,2020/01/01,{company} - {companyName},A - Active,N/A,,,A001 - Administrator,OPS - Operations,CON - Contract,{sharedPassport}", firstDate);
+await imports.PublishAsync(boundPassport.ImportBatchId);
+Check(await sql.ExecuteScalarAsync<long>("SELECT e.PersonId FROM hr.EmployeeImportRow r JOIN hr.Employment e ON e.EmploymentId=r.ResolvedEmploymentId WHERE r.ImportBatchId=@batch", new { batch = boundPassport.ImportBatchId }) == boundPerson,
+    "The exact existing engagement disambiguates an HR passport without a country requirement");
 Console.WriteLine("Database behaviour checks completed. Drop the disposable database after review.");
 return 0;

@@ -2,7 +2,7 @@
 
 ## Identity and engagements
 
-`hr.Person.PersonId` is the person primary key. ID numbers and passports are text matching identifiers, with filtered uniqueness for populated values. A passport match includes issuing country. The importer requires one usable identifier, never merges people by name and rejects conflicting ID/passport matches.
+`hr.Person.PersonId` is the person primary key. ID numbers and passports are text matching identifiers. Populated national IDs have filtered uniqueness. HR-validated passport text is indexed without a global uniqueness assumption; country is optional metadata and is not required for matching. Known national IDs or exact engagement bindings take precedence; passport-only matching requires one exact candidate. The importer requires one usable identifier, never merges people by name and rejects conflicting ID/passport matches.
 
 `hr.Employment.EmploymentId` identifies one engagement. Re-employment receives a **new EmployeeCode**, linked to the existing PersonId. Hours, leave, snapshots and changes reference EmploymentId. Company + employee code + engagement date is an alternate engagement key, not the person key.
 

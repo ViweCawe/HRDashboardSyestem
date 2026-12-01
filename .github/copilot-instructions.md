@@ -4,6 +4,7 @@
 - Use Dapper and named SQL stored procedures for HR data. Existing EF Core is for Identity only.
 - Keep business rules and import orchestration in ClassLibrary, not Razor components. Use feature-specific interfaces and constructor injection.
 - PersonId identifies a person; EmploymentId identifies an engagement. Re-employment gets a new EmployeeCode. Employee codes may also be recycled for a different person and are never person primary keys.
+- HR validates passports. Accept supplied passport text without issuing-country or document-format validation; preserve case, leading zeros and punctuation. Country is optional metadata and N/A remains an unused-field marker. Ambiguous person bindings must not silently merge people.
 - Never match people by names alone, fabricate change dates, infer promotion from job-title change, or discard changed existing rows as duplicates.
 - Keep source snapshots, raw staging data, validation issues and batch lineage. An exact file/date reimport must not duplicate data.
 - Do not infer employment type, hours format, leave units or Taken basis without the agreed source mapping.

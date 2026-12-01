@@ -69,12 +69,14 @@ public sealed class EmployeeCsvReaderTests
         var preview = Read(ValidRow.Replace("TEST-ID-001", ""));
         Assert.Contains(preview.Issues, i => i.RuleCode == "MissingIdentity");
     }
-    [Fact] public void PassportOnlyNeedsIssuingCountry()
+    [Fact] public void HrValidatedPassportIsAcceptedWithoutAnIssuingCountry()
     {
         var csv = Header + ",Passport No,Passport Country Code\n" + ValidRow.Replace("TEST-ID-001", "") + ",PASSPORT-001,ZA";
         Assert.Empty(reader.Read(csv, AsOf).Issues);
         var noCountry = reader.Read(csv[..^2], AsOf);
-        Assert.Contains(noCountry.Issues, i => i.RuleCode == "MissingPassportCountry");
+        Assert.Empty(noCountry.Issues);
+        Assert.Equal("PASSPORT-001", Data(noCountry).PassportNumber);
+        Assert.Null(Data(noCountry).PassportCountryCode);
     }
     [Theory]
     [InlineData("30/06/2026")]
@@ -128,10 +130,12 @@ public sealed class EmployeeCsvReaderTests
         var preview = reader.Read(Header + ",Passport No\n" + ValidRow.Replace("TEST-ID-001", "N/A") + ",N/A", AsOf);
         Assert.Equal("MissingIdentity", Assert.Single(preview.Issues).RuleCode);
     }
-    [Fact] public void AnActualPassportStillNeedsItsIssuingCountry()
+    [Fact] public void AnActualPassportDoesNotRequireUnusedCountryMetadata()
     {
         var preview = reader.Read(Header + ",Passport No,Passport Country Code\n" + ValidRow.Replace("TEST-ID-001", "N/A") + ",PASSPORT-001,N/A", AsOf);
-        Assert.Equal("MissingPassportCountry", Assert.Single(preview.Issues).RuleCode);
+        Assert.Empty(preview.Issues);
+        Assert.Equal("PASSPORT-001", Data(preview).PassportNumber);
+        Assert.Null(Data(preview).PassportCountryCode);
     }
     [Theory]
     [InlineData("ESS_APPR - ESS Approvers")]
@@ -154,7 +158,8 @@ public sealed class EmployeeCsvReaderTests
     [Fact] public void TheExemptionDoesNotInventACountryForAProvidedPassport()
     {
         var csv = Header + ",Company Rule,Passport No\n" + ValidRow.Replace("TEST-ID-001", "N/A") + ",ESS_APPR - ESS Approvers,PASSPORT-001";
-        Assert.Equal("MissingPassportCountry", Assert.Single(reader.Read(csv, AsOf).Issues).RuleCode);
+        Assert.Empty(reader.Read(csv, AsOf).Issues);
+        Assert.Null(Data(reader.Read(csv, AsOf)).PassportCountryCode);
     }
     [Theory]
     [InlineData("")]
@@ -236,10 +241,11 @@ public sealed class EmployeeCsvReaderTests
     {
         Assert.Contains(Read(ValidRow.Replace("TEST-ID-001", "UNKNOWN")).Issues, i => i.RuleCode == "InvalidIdentity");
     }
-    [Fact] public void PassportCountryMustContainTwoLetters()
+    [Fact] public void OptionalCountryMetadataIsNotAConditionOfPassportAcceptance()
     {
         var csv = Header + ",Passport No,Passport Country Code\n" + ValidRow.Replace("TEST-ID-001", "") + ",PASS-001,12";
-        Assert.Contains(reader.Read(csv, AsOf).Issues, i => i.RuleCode == "MissingPassportCountry");
+        Assert.Empty(reader.Read(csv, AsOf).Issues);
+        Assert.Equal("12", Data(reader.Read(csv, AsOf)).PassportCountryCode);
     }
     [Fact] public void HistoricalModeCanOmitIdentityNamesAndOtherOptionalColumns()
     {
@@ -286,6 +292,26 @@ public sealed class EmployeeCsvReaderTests
         var preview = Read(ValidRow.Replace("01/02/2020", value));
         Assert.True(Assert.Single(preview.Issues).Message.Length < 500);
         Assert.Contains(value, preview.Rows[0].RawDataJson);
+    }
+    [Theory]
+    [InlineData("000012345")]
+    [InlineData("pA-01/234")]
+    [InlineData("ab 00-12")]
+    public void HrPassportTextIsRetainedWithNoCountryColumn(string passport)
+    {
+        var csv = Header + ",Passport No\n" + ValidRow.Replace("TEST-ID-001", "N/A") + "," + passport;
+        var preview = reader.Read(csv, AsOf);
+        Assert.Empty(preview.Issues);
+        Assert.Equal(passport, Data(preview).PassportNumber);
+        Assert.Null(Data(preview).PassportCountryCode);
+    }
+    [Fact] public void OptionalCountryTextIsKeptWithoutUppercasingOrCodeValidation()
+    {
+        var csv = Header + ",Passport No,Passport Country Code\n" + ValidRow.Replace("TEST-ID-001", "N/A") + ",pA-0001,south africa";
+        var preview = reader.Read(csv, AsOf);
+        Assert.Empty(preview.Issues);
+        Assert.Equal("pA-0001", Data(preview).PassportNumber);
+        Assert.Equal("south africa", Data(preview).PassportCountryCode);
     }
     private EmployeeImportPreview Read(string rows) => reader.Read(Header + "\n" + rows, AsOf);
     private static EmployeeImportRecord Data(EmployeeImportPreview preview) => JsonSerializer.Deserialize<EmployeeImportRecord>(preview.Rows[0].NormalizedDataJson)!;
