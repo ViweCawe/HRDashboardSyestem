@@ -262,6 +262,31 @@ public sealed class EmployeeCsvReaderTests
         Assert.Empty(preview.Issues);
         Assert.Null(Data(preview).PassportCountryCode);
     }
+    [Fact] public void HistoricalSageColumnLayoutAcceptsSingleDigitDayAndMonthWithoutIds()
+    {
+        var csv = "Employee Code;Entity Code;Display Name;Date Engaged;Last Name;First Name;Job Title;Employee Status;Company Rule;COST_CENTRE - Cost Centre;DEPARTMENT - Department;Company;Gender;Racial Group;Primary Position\n" +
+            "EX001;DEMO-ENTITY;Alex Example;2/7/2012;Example;Alex;J1 - Administrator;A - Active;1 - MP - Monthly Permanent;OPS - Operations;OPS - Operations;DEMO - Example Company;X - Example;U - Unspecified;P1 - Administrator";
+        var historical = reader.Read(csv, AsOf, ";", isHistorical: true);
+        Assert.Empty(historical.Issues);
+        Assert.Equal(new DateTime(2012, 7, 2), Data(historical).DateEngaged);
+        Assert.Null(Data(historical).NationalId);
+        Assert.Equal("MissingIdentity", Assert.Single(reader.Read(csv, AsOf, ";").Issues).RuleCode);
+    }
+    [Fact] public void InvalidDateMessageRevealsHiddenFormattingInsteadOfMisidentifyingAValidLookingDate()
+    {
+        var preview = Read(ValidRow.Replace("01/02/2020", "\u200b2/7/2012"));
+        var issue = Assert.Single(preview.Issues);
+        Assert.Equal("InvalidDate", issue.RuleCode);
+        Assert.Contains("\\u200B", issue.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("2/7/2012", issue.Message);
+    }
+    [Fact] public void InvalidDateMessageIsBoundedWhileTheFullSourceValueIsRetained()
+    {
+        var value = new string('x', 2000);
+        var preview = Read(ValidRow.Replace("01/02/2020", value));
+        Assert.True(Assert.Single(preview.Issues).Message.Length < 500);
+        Assert.Contains(value, preview.Rows[0].RawDataJson);
+    }
     private EmployeeImportPreview Read(string rows) => reader.Read(Header + "\n" + rows, AsOf);
     private static EmployeeImportRecord Data(EmployeeImportPreview preview) => JsonSerializer.Deserialize<EmployeeImportRecord>(preview.Rows[0].NormalizedDataJson)!;
 }

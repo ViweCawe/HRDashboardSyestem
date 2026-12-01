@@ -71,6 +71,13 @@ public sealed class ImportPageTests
         Assert.Contains("Actual termination<strong>Not recorded</strong>", html);
         Assert.Contains("Active", html);
     }
+    [Fact] public async Task HistoricalEntryLinkPreselectsTheModeButStillRequiresTheSourceDate()
+    {
+        var html = await Get("/imports?historical=true", "HRAdmin");
+        var document = new AngleSharp.Html.Parser.HtmlParser().ParseDocument(html);
+        Assert.True(document.QuerySelector("#historical-mode")!.HasAttribute("checked"));
+        Assert.True(string.IsNullOrEmpty(document.QuerySelector("#source-date")!.GetAttribute("value")));
+    }
     private static async Task<string> Get(string path, string? role)
     {
         await using var factory = new HrAccessTests.HrTestApplication();

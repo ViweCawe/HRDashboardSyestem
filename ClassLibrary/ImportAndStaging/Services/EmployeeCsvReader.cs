@@ -53,7 +53,8 @@ public sealed class EmployeeCsvReader
                 var v = Get(name);
                 if (v is null) return null;
                 if (DateTime.TryParseExact(v, ["dd/MM/yyyy", "d/M/yyyy", "yyyy-MM-dd", "yyyy/MM/dd"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var result)) return result.Date;
-                Issue(name, "InvalidDate", "Use dd/MM/yyyy, yyyy/MM/dd or yyyy-MM-dd. Month/day/year dates are not guessed.");
+                var shownValue = JsonSerializer.Serialize(v.Length > 80 ? v[..80] + "…" : v);
+                Issue(name, "InvalidDate", $"Cannot read date {shownValue}. Use dd/MM/yyyy, yyyy/MM/dd or yyyy-MM-dd. Month/day/year dates are not guessed.");
                 return null;
             }
             var record = new EmployeeImportRecord

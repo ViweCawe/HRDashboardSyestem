@@ -93,7 +93,7 @@ public sealed class HrAccessTests
             new() { ImportBatchId = 42, FileName = "employees-to-review.csv", SourceAsOfDate = new(2026, 7, 31), RowCount = 1, Status = "Review" },
             new() { ImportBatchId = 43, FileName = "employees-previous.csv", SourceAsOfDate = new(2026, 6, 30), RowCount = 1, Status = "Published" }
         ]);
-        public Task<IReadOnlyList<ImportIssue>> GetIssuesAsync(long batchId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ImportIssue>>(batchId == 42 ? [new() { SourceRowNumber = 2, SourceField = "ID Number", Message = "Supply a reliable person identifier.", Severity = "Error" }] : []);
+        public Task<IReadOnlyList<ImportIssue>> GetIssuesAsync(long batchId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ImportIssue>>(batchId == 42 ? [new() { SourceRowNumber = 2, SourceField = "ID Number", RuleCode = "MissingIdentity", Message = "Supply a reliable person identifier.", Severity = "Error" }] : []);
         public Task<ImportBatch> StageAsync(string fileName, string fileHash, DateTime asOfDate, string importedBy, EmployeeImportPreview preview, CancellationToken cancellationToken = default, bool isHistorical = false)
             => Task.FromResult(new ImportBatch { ImportBatchId = preview.Issues.Count > 0 ? 42 : 41, Status = preview.Issues.Count > 0 ? "Review" : "Staged" });
         public Task<EmployeeImportBatchSummary?> GetBatchAsync(long batchId, CancellationToken cancellationToken = default) => Task.FromResult(batchId is 41 or 42 or 43 or 44 ? new EmployeeImportBatchSummary

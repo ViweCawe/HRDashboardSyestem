@@ -164,6 +164,15 @@ public sealed class ImportInteractionTests : BunitContext
         Assert.DoesNotContain("Change:", page.Markup);
     }
 
+    [Fact]
+    public void BlockedMissingIdBatchExplainsTheHistoricalActionAndKeepsPublicationBlocked()
+    {
+        var page = Render<ReviewPage>(parameters => parameters.Add(p => p.BatchId, 42));
+        Assert.Equal("Import as historical snapshot", page.Find("a[href='imports?historical=true']").TextContent.Trim());
+        Assert.Contains("Publish button appears", page.Markup);
+        Assert.DoesNotContain(page.FindAll("button"), b => b.TextContent.Contains("Publish 1 record"));
+    }
+
     private static AngleSharp.Dom.IElement ValidateButton(IRenderedComponent<UploadPage> page)
         => page.FindAll("button").Single(b => b.TextContent.Contains("Validate file"));
 

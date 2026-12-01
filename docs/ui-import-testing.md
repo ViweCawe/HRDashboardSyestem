@@ -148,3 +148,11 @@ this local test.
 Snapshots already imported under an incorrect as-of date cannot reconstruct
 missing months. A reviewed source correction is needed for an incorrectly dated
 published batch; changing the date on another upload is not a correction workflow.
+
+If a previously staged file shows MissingIdentity errors, its review page offers
+Import as historical snapshot. That opens the import centre with historical mode
+selected. Choose the actual source date and select/validate the file again; old
+batch results do not change merely by refreshing. Publication stays blocked until
+validation is clear. New date-format errors show a bounded, quoted source value
+with non-ASCII formatting escaped, so the exact failed cell can be diagnosed
+without sharing a full HR file. A plain `2/7/2012` is accepted as 2 July 2012.

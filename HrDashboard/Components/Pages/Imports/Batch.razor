@@ -21,6 +21,15 @@ else if (batch is not null)
     else if (batch.Status == "Published") { <a class="btn btn-primary" href="@($"employees?asOf={batch.SourceAsOfDate:yyyy-MM-dd}")">View employees<AppIcon Name="arrow" /></a> }
     else { <a class="btn btn-outline-secondary" href="imports/employees"><AppIcon Name="upload" />Upload corrected file</a> }
     </div><div class="hr-panel-body"><p class="hr-muted hr-small mb-0">@(batch.Status == "Published" ? "These records are published. This same file and date will not create duplicate records." : batch.IssueCount > 0 ? "This batch needs review. Correct the source file, then upload a new version. Publication is blocked while issues remain." : "File validation passed. Publication will also check existing people and employment history before saving any changes.")</p></div></section>
+    @if (batch.Status == "Review" && !batch.IsHistorical && issues.Any(i => i.RuleCode == "MissingIdentity"))
+    {
+        <section class="hr-note-card">
+            <h2>Is this an older monthly snapshot without IDs?</h2>
+            <p>Historical mode links existing employees by company, employee code and engagement date. ID columns may be absent. Publish the identified baseline first.</p>
+            <a class="btn btn-primary" href="imports?historical=true"><AppIcon Name="history" />Import as historical snapshot</a>
+            <p class="hr-small mt-3 mb-0">Select the original file again, choose its actual reporting date and validate. The Publish button appears when the batch is staged with no remaining issues. Earlier validation results do not change until the file is validated again.</p>
+        </section>
+    }
     @if (issues.Count > 0)
     {
         <section class="hr-panel"><div class="hr-panel-header"><div><h2>Validation issues <span class="hr-tag">@batch.IssueCount</span></h2><p>Showing the first 200 issues. Use the source row number to find each record.</p></div></div><div class="hr-table-wrap"><table class="hr-table"><thead><tr><th>Source row</th><th>Column</th><th>What needs attention</th></tr></thead><tbody>@foreach (var issue in issues) { <tr><td><strong>@issue.SourceRowNumber</strong></td><td>@issue.SourceField</td><td>@issue.Message</td></tr> }</tbody></table></div></section>
