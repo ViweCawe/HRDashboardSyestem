@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Forms;
+using Microsoft.JSInterop;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -83,7 +84,7 @@ public sealed class ImportInteractionTests : BunitContext
     [Theory]
     [InlineData(null)]
     [InlineData("Not a connection string")]
-    public void ConnectionSetupFailureDoesNotBreakFileSelectionOrLeaveValidationBusy(string? connectionString)
+    public void ConnectionSetupFailurePausesUploadWithoutLosingTheErrorOrLeavingBusyState(string? connectionString)
     {
         Services.AddSingleton<IEmployeeImportRepository>(new EmployeeImportRepository(new SqlConnectionFactory(connectionString)));
         var page = Render<UploadPage>();
@@ -92,18 +93,14 @@ public sealed class ImportInteractionTests : BunitContext
         Assert.Contains("HR-CONNECTION-CONFIG", page.Markup);
         var originalUri = Services.GetRequiredService<NavigationManager>().Uri;
 
-        page.Find("#delimiter").Change(";");
-        page.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText(ValidCsv.Replace(',', ';'), "employees.csv"));
-        Assert.False(ValidateButton(page).HasAttribute("disabled"));
-        ValidateButton(page).Click();
-
-        page.WaitForAssertion(() => Assert.Contains("Validate and stage employee file", page.Find("[role=alert]").TextContent));
-        Assert.Contains("HR-CONNECTION-CONFIG", page.Markup);
-        Assert.False(ValidateButton(page).HasAttribute("disabled"));
+        Assert.True(page.Find("#employee-file").HasAttribute("disabled"));
+        Assert.True(ValidateButton(page).HasAttribute("disabled"));
+        Assert.Contains("Validate file", ValidateButton(page).TextContent);
+        Assert.False(page.FindAll("button").Single(b => b.TextContent.Contains("Refresh")).HasAttribute("disabled"));
         Assert.Equal(originalUri, Services.GetRequiredService<NavigationManager>().Uri);
-        page.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText(ValidCsv.Replace(',', ';'), "retry.csv"));
-        Assert.Contains("retry.csv", page.Markup);
-        Assert.False(ValidateButton(page).HasAttribute("disabled"));
+        page.Find("#document-type").Change("Hours");
+        Assert.Contains("HR-CONNECTION-CONFIG", page.Markup);
+        Assert.True(ValidateButton(page).HasAttribute("disabled"));
     }
 
     [Theory]
@@ -274,6 +271,58 @@ public sealed class ImportInteractionTests : BunitContext
     {
         public override Task<AuthenticationState> GetAuthenticationStateAsync() => Task.FromResult(new AuthenticationState(new ClaimsPrincipal(new ClaimsIdentity([
             new Claim(ClaimTypes.NameIdentifier, "reader-user"), new Claim(ClaimTypes.Role, "HRReader")], "Test"))));
+    }
+
+    [Fact]
+    public void DatabaseFailurePausesUploadAndRefreshResumesAfterRecovery()
+    {
+        var fixture = (HrAccessTests.FixtureImportRepository)Services.GetRequiredService<IEmployeeImportRepository>();
+        fixture.RecentFailure = new InvalidOperationException("Private server information");
+        var page = Render<UploadPage>();
+        Assert.True(page.Find("#employee-file").HasAttribute("disabled"));
+        Assert.True(ValidateButton(page).HasAttribute("disabled"));
+        Assert.Contains("Upload is paused", page.Markup);
+        Assert.DoesNotContain("Your first import starts here", page.Markup);
+        Assert.DoesNotContain("Private server information", page.Markup);
+        fixture.RecentFailure = null;
+        page.FindAll("button").Single(b => b.TextContent.Contains("Refresh")).Click();
+        page.WaitForAssertion(() => Assert.False(page.Find("#employee-file").HasAttribute("disabled")));
+        Assert.DoesNotContain("Upload is paused", page.Markup);
+        Assert.DoesNotContain("HR-REQUEST", page.Markup);
+    }
+
+    [Theory]
+    [InlineData("timeout", "HR-IMPORT-INTERRUPTED")]
+    [InlineData("cancelled", "HR-IMPORT-INTERRUPTED")]
+    [InlineData("browser", "HR-FILE-READ")]
+    public async Task InterruptedBrowserUploadStaysUsableAndCanRetry(string failure, string expectedCode)
+    {
+        var page = Render<UploadPage>();
+        page.Find("#source-date").Change("2026-07-31");
+        var initialUri = Services.GetRequiredService<NavigationManager>().Uri;
+        await page.InvokeAsync(() => page.FindComponent<InputFile>().Instance.OnChange.InvokeAsync(
+            new InputFileChangeEventArgs([new InterruptedBrowserFile(failure)])));
+        ValidateButton(page).Click();
+        page.WaitForAssertion(() => Assert.Contains(expectedCode, page.Markup));
+        Assert.DoesNotContain("Private failure details", page.Markup);
+        Assert.True(ValidateButton(page).HasAttribute("disabled"));
+        Assert.Equal(initialUri, Services.GetRequiredService<NavigationManager>().Uri);
+        page.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText(ValidCsv, "retry.csv"));
+        ValidateButton(page).Click();
+        page.WaitForAssertion(() => Assert.EndsWith("imports/employees/41", Services.GetRequiredService<NavigationManager>().Uri));
+    }
+
+    private sealed class InterruptedBrowserFile(string failure) : IBrowserFile
+    {
+        public string Name => "synthetic.csv";
+        public DateTimeOffset LastModified => DateTimeOffset.UtcNow;
+        public long Size => 100;
+        public string ContentType => "text/csv";
+        public Stream OpenReadStream(long maxAllowedSize = 512000, CancellationToken cancellationToken = default)
+            => throw failure switch {
+                "timeout" => new TimeoutException("Private failure details"),
+                "cancelled" => new OperationCanceledException("Private failure details"),
+                _ => new JSException("Private failure details") };
     }
 
     private static AngleSharp.Dom.IElement ValidateButton(IRenderedComponent<UploadPage> page)

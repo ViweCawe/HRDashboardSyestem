@@ -89,9 +89,10 @@ public sealed class HrAccessTests
     {
         private readonly HashSet<long> published = [];
         private readonly HashSet<long> deleted = [];
+        public Exception? RecentFailure { get; set; }
         public int DeletionCalls { get; private set; }
         public string? DeletionActor { get; private set; }
-        public Task<IReadOnlyList<ImportBatch>> GetRecentAsync(CancellationToken cancellationToken = default, bool includeDeleted = false) => Task.FromResult<IReadOnlyList<ImportBatch>>([
+        public Task<IReadOnlyList<ImportBatch>> GetRecentAsync(CancellationToken cancellationToken = default, bool includeDeleted = false) => RecentFailure is not null ? Task.FromException<IReadOnlyList<ImportBatch>>(RecentFailure) : Task.FromResult<IReadOnlyList<ImportBatch>>([
             new() { ImportBatchId = 41, FileName = "employee-export.csv", SourceAsOfDate = new(2026, 7, 31), RowCount = 1, Status = Status(41) },
             new() { ImportBatchId = 42, FileName = "employees-to-review.csv", SourceAsOfDate = new(2026, 7, 31), RowCount = 1, Status = "Review" },
             new() { ImportBatchId = 43, FileName = "employees-previous.csv", SourceAsOfDate = new(2026, 6, 30), RowCount = 1, Status = "Published" }

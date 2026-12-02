@@ -23,7 +23,7 @@ Keep the user's existing feature grouping:
 
 Within a feature, use Models, Data and Services only when needed. Use one named table model per file. Avoid generic repository layers or additional solution projects until a concrete need appears. Open a short-lived SQL connection per repository operation; never share a live connection across Blazor circuits. Pass cancellation tokens through repository/service methods.
 
-The original `HoursAndLeave` compile exclusion has been removed. The original SSDT project type and Sql170 target are preserved, with explicit SQL build items.
+The original `HoursAndLeave` compile exclusion has been removed. The original SSDT project type and currently selected Sql150 target are preserved, with explicit SQL build items.
 
 ## Delivery approach
 
@@ -41,7 +41,7 @@ Implement small end-to-end slices. Keep changes on feature branches and inspect 
 
 ## SQL project visibility in Visual Studio
 
-DashboardDatabase is an original-style SSDT project. Its project file lists each
+DashboardDatabase is an original-style SSDT project. Its Sql150 target matches the portable validation project. Its project file lists each
 SQL script with an explicit Build Include and lists the physical folders. Keep
 those entries when adding tables or procedures so Solution Explorer displays them.
 After pulling a project-file update, reload DashboardDatabase or close and reopen

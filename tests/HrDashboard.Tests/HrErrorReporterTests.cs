@@ -58,6 +58,19 @@ public sealed class HrErrorReporterTests
         Assert.DoesNotContain("bash scripts/setup-hr-database.sh", message);
     }
 
+    [Fact]
+    public void InterruptedImportHasSafeRetryAdviceAndPreservesServerLogCorrelation()
+    {
+        var logger = new CaptureLogger();
+        var reporter = new HrErrorReporter(logger, new TestHrEnvironment { EnvironmentName = "Production" });
+        var message = reporter.Report(new TimeoutException("Private import details"), "Read and stage employee file");
+        Assert.Contains("HR-IMPORT-INTERRUPTED", message);
+        Assert.Contains("check recent imports", message);
+        Assert.DoesNotContain("Private import details", message);
+        Assert.DoesNotContain("bash scripts/setup-hr-database.sh", message);
+        Assert.Contains(message.Split("Reference: ")[1].TrimEnd('.'), logger.Message);
+    }
+
     private sealed class CaptureLogger : ILogger<HrErrorReporter>
     {
         public string Message { get; private set; } = "";

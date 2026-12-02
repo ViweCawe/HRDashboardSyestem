@@ -179,3 +179,17 @@ Passport values are not uppercased or reformatted.
   deleted imports for restoration, open it and confirm Restore import.
 - A deletion affecting confirmed movement evidence must fail without partial changes.
   HRReader must remain unable to access the import route or perform removal.
+
+## IIS mismatch and interrupted uploads
+
+Recent-import failures now pause file selection/validation and preserve the error
+reference. After fixing the connected database, Refresh should re-enable upload
+and clear the error. Browser stream timeout/cancellation/read failures should show
+a correlated retry message, clear the old selection and allow a fresh file retry
+without an unhandled component exception. Check recent batches before retrying.
+
+HR-SQL-8146 means the deployed procedure signature does not match the app. Update
+the actual IIS HrConnection database with the complete matching SQL project; the
+development setup script does not publish to IIS. See iis-deployment.md for the
+read-only contract check and production log collection. Confirmed process exits
+require server logs; a SQL list error alone does not diagnose an IIS crash.

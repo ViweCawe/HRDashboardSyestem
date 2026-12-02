@@ -1,9 +1,11 @@
 # Database project: SQL Server 2025 LocalDB setup
 
 The development machine has SQL Server 2019 and 2025 LocalDB binaries installed,
-but its automatic `MSSQLLocalDB` instance still uses SQL Server 2019. The project
-already targets Sql170 (SQL Server 2025). Keep that target and use a separate named
-instance, **HRDashboard2025**, created with version **17.0**.
+but its automatic `MSSQLLocalDB` instance still uses SQL Server 2019. The current
+SSDT and portable validation projects target Sql150 (SQL Server 2019), matching
+the selected project setting. Development setup continues to use the separate
+named instance **HRDashboard2025**, created with version **17.0**; it does not
+replace or downgrade either existing instance.
 
 ## Git Bash setup
 

@@ -42,7 +42,7 @@ See [database setup](docs/database-next-steps.md) for the manual equivalent and
 validation limits. The original SSDT project can still be built/published in Visual Studio.
 
 
-1. Open `HrDashboardApp.slnx` in Visual Studio 2026 with .NET 10 and SQL Server Data Tools installed. The existing SQL project targets SQL Server 2025 (Sql170); publish to a compatible development instance. Review the publish script before deploying to an existing database.
+1. Open `HrDashboardApp.slnx` in Visual Studio 2026 with .NET 10 and SQL Server Data Tools installed. The existing SQL project and portable validation project target SQL Server 2019 (Sql150), matching the selected SSDT setting. The named development LocalDB instance remains SQL Server 2025. Review the publish script before deploying to an existing database.
 2. Build and publish `DashboardDatabase` to an HR database, for example `HrDashboardDev`. Do not let EF migrations manage the `hr` schema.
 3. Configure the connection strings with user secrets from the repository root:
 
@@ -93,3 +93,9 @@ details. HRAdmin can delete imports from reporting and restore them from the imp
 centre, preserving source audit and confirmed movement evidence. After pulling,
 stop the app and run `bash scripts/setup-hr-database.sh` before starting it again.
 See [workforce reporting](docs/workforce-reporting.md) for usage, counts and limits.
+
+For an IIS deployment, publishing app files and updating the connected HR database
+are separate steps. The local setup script configures only development LocalDB.
+See [IIS deployment and import troubleshooting](docs/iis-deployment.md), especially
+for HR-SQL-8146 (older stored-procedure parameters). The read-only
+`scripts/verify-hr-database.sql` checks the IIS target without reading employee data.
