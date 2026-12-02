@@ -12,7 +12,7 @@
     @if (busy) { <div class="hr-loading" role="status">Loading monthly snapshots…</div> }
     else if (counts.Count > 0)
     {
-        <div class="hr-table-wrap"><table class="hr-table"><thead><tr><th>Month</th><th>Snapshot date</th><th>Active people</th><th>Employment rows in snapshot</th></tr></thead><tbody>
+        <div class="hr-table-wrap"><table class="hr-table"><thead><tr><th>Month</th><th>Latest source date</th><th>Active people</th><th>Employment rows in snapshot</th></tr></thead><tbody>
             @foreach (var row in counts)
             {
                 <tr><td><strong>@row.MonthStart.ToString("MMM yyyy")</strong></td><td>@(row.SnapshotDate?.ToString("dd MMM yyyy") ?? "No snapshot imported")</td><td>@(row.ActivePeople?.ToString("N0") ?? "Unavailable")</td><td>@(row.SnapshotRecords?.ToString("N0") ?? "—")</td></tr>
@@ -21,7 +21,7 @@
         @if (counts.Count == 2 && counts[0].ActivePeople is int previous && counts[1].ActivePeople is int current)
         { <div class="hr-panel-body"><strong>Change: @((current - previous).ToString("+0;-0;0")) active people</strong></div> }
     }
-    <div class="hr-panel-body"><p class="hr-muted hr-small mb-0">Counts use the latest imported snapshot date within each month. Upload complete employee lists for comparable totals. Missing months are unavailable, rather than zero. Planned end dates do not change the Sage status.</p></div>
+    <div class="hr-panel-body"><p class="hr-muted hr-small mb-0">Counts use each company’s latest imported snapshot within each month. The date shown is the latest source date across those companies. Upload complete employee lists for comparable totals. Missing months are unavailable, rather than zero. Planned end dates do not change the Sage status.</p></div>
 </section>
 
 @code {

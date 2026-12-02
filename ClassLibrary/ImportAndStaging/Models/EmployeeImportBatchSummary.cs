@@ -3,6 +3,8 @@ namespace ClassLibrary.ImportAndStaging.Models;
 public sealed class EmployeeImportBatchSummary
 {
     public bool IsHistorical { get; set; }
+    public DateTime? DeletedOn { get; set; }
+    public string? DeletedBy { get; set; }
     public long ImportBatchId { get; set; }
     public string FileName { get; set; } = string.Empty;
     public DateTime SourceAsOfDate { get; set; }

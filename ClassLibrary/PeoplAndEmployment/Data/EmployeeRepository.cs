@@ -7,6 +7,24 @@ namespace ClassLibrary.PeoplAndEmployment.Data;
 
 public sealed class EmployeeRepository(ISqlConnectionFactory connections) : IEmployeeRepository
 {
+    public async Task<EmployeeWorkforceReport> GetWorkforceAsync(EmployeeWorkforceQuery query, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(query.Offset);
+        ArgumentOutOfRangeException.ThrowIfLessThan(query.PageSize, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(query.PageSize, 100);
+        await using var connection = await connections.OpenAsync(cancellationToken);
+        using var result = await connection.QueryMultipleAsync(new CommandDefinition("hr.spEmployee_Workforce", new
+        {
+            AsOfDate = query.AsOfDate.Date, CompareDate = query.CompareDate.Date,
+            Search = string.IsNullOrWhiteSpace(query.Search) ? null : query.Search.Trim(),
+            query.CompanyId, query.StatusId, query.CompanyRuleId, query.CostCentreId, query.DepartmentId,
+            query.RemunerationDefinitionId, query.WorkPatternId, query.Offset, query.PageSize
+        }, commandType: CommandType.StoredProcedure, cancellationToken: cancellationToken));
+        return new((await result.ReadAsync<EmployeeListItem>()).AsList(),
+            (await result.ReadAsync<EmployeeWorkforcePeriod>()).AsList(),
+            (await result.ReadAsync<EmployeeWorkforceBreakdown>()).AsList(),
+            (await result.ReadAsync<EmployeeFilterOption>()).AsList());
+    }
     public async Task<IReadOnlyList<EmployeeMonthlyCount>> GetMonthlyCountsAsync(DateTime month, string? companyCode = null, CancellationToken cancellationToken = default)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);

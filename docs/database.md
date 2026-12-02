@@ -41,3 +41,20 @@ Identity remains in the template's DefaultConnection database; HR uses the separ
 No production migration or publication runs automatically at application startup. The SQL project includes the schema, all 24 tables, indexes and stored procedures explicitly.
 
 Reference-code labels are current descriptions and may be corrected by later exports; they are not separately versioned. Employment history tracks the reference assignments, while the original source labels remain in each batch's raw rows. Code/label-only corrections do not automatically create promotions or transfers.
+
+## Workforce reports and deleted batches
+
+`EmployeeWorkforceAt(date)` selects each company's latest published monthly source
+up to the requested date. `spEmployee_Workforce` returns paged matching engagements,
+full-population period summaries, comparison breakdowns and source filter options.
+Company Rule is the requested employee-type dimension; the separate optional
+Employment Type field is retained. Work schedules follow the explicit remuneration
+labels documented in [workforce-reporting.md](workforce-reporting.md).
+
+`spEmployeeImport_SetDeleted` records an audited, reversible soft deletion and
+original batch status. Source rows, snapshots and identities are retained; the
+same-date snapshot key stays reserved. Deleted batches cannot publish or silently
+restore on re-upload. Reads exclude their snapshots and history comparisons are
+recomputed transactionally. Changing confirmed movement evidence rejects the whole
+operation. Restoring a Review batch retains its errors; restoring a Published batch
+returns its snapshots without duplicates. Personal master changes are not undone.

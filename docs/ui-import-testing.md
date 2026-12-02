@@ -164,3 +164,18 @@ Review batches. Restart the app and reopen the batch: passport-only blockers
 should be resolved and Publish should appear if no other issues remain, without
 changing or re-uploading the export. Earlier findings retain resolution timestamps.
 Passport values are not uppercased or reformatted.
+
+## Workforce filters and import removal
+
+- Open Employees. Verify company, status, Company Rule, cost centre, department,
+  work schedule and remuneration filters. Apply dates/search and check that totals
+  count all matches, not only the current 50-row page.
+- Compare last month with this month, then use Now vs last December. A company/month
+  without an import must be Unavailable; a known empty cohort must show zero.
+- Source type and remuneration labels should appear in the list and profile/history.
+  Verify office/shift classification against the explicit labels in workforce-reporting.md.
+- As HRAdmin, open a batch, select Delete import, then cancel; nothing should change.
+  Confirm removal instead: the normal list and reports must exclude it. Enable Show
+  deleted imports for restoration, open it and confirm Restore import.
+- A deletion affecting confirmed movement evidence must fail without partial changes.
+  HRReader must remain unable to access the import route or perform removal.

@@ -15,4 +15,9 @@ public sealed class EmployeeListItem
     public string? DepartmentName { get; set; }
     public string? JobTitleName { get; set; }
     public string? EmploymentTypeName { get; set; }
+    public string? CompanyRuleName { get; set; }
+    public string? CostCentreName { get; set; }
+    public string? RemunerationDefinitionName { get; set; }
+    public string? WorkPatternName { get; set; }
+    public string EmployeeTypeLabel => CompanyRuleName ?? EmploymentTypeName ?? "Not supplied";
 }

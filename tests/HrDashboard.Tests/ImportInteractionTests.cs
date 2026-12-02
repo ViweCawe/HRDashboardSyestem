@@ -6,10 +6,13 @@ using ClassLibrary.ImportAndStaging.Services;
 using ClassLibrary.PeoplAndEmployment.Data;
 using HrDashboard.Components.Shared;
 using HrDashboard.Diagnostics;
+using HrDashboard.Security;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Xunit;
 using UploadPage = HrDashboard.Components.Pages.Imports.Employees;
@@ -24,6 +27,12 @@ public sealed class ImportInteractionTests : BunitContext
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLogging();
+        Services.RemoveAll<IAuthorizationService>();
+        Services.AddAuthorizationCore(options => {
+            options.AddPolicy(HrPolicies.Read, p => p.RequireRole("HRAdmin", "HRReader"));
+            options.AddPolicy(HrPolicies.Import, p => p.RequireRole("HRAdmin"));
+        });
+        Services.AddCascadingAuthenticationState();
         Services.AddSingleton<IHostEnvironment>(new TestHrEnvironment());
         Services.AddScoped<HrErrorReporter>();
         Services.AddSingleton<IEmployeeImportRepository, HrAccessTests.FixtureImportRepository>();
@@ -171,6 +180,100 @@ public sealed class ImportInteractionTests : BunitContext
         Assert.Equal("Import as historical snapshot", page.Find("a[href='imports?historical=true']").TextContent.Trim());
         Assert.Contains("Publish button appears", page.Markup);
         Assert.DoesNotContain(page.FindAll("button"), b => b.TextContent.Contains("Publish 1 record"));
+    }
+
+    [Fact]
+    public void WorkforceFiltersReachTheRepositoryAndResetPaging()
+    {
+        var fixture = (HrAccessTests.FixtureEmployeeRepository)Services.GetRequiredService<IEmployeeRepository>();
+        var page = Render<HrDashboard.Components.Pages.Employees.Index>();
+        page.FindAll("button").Single(b => b.TextContent.Trim() == "Next").Click();
+        Assert.Equal(50, fixture.LastWorkforceQuery!.Offset);
+        page.Find("#filter-Status").Change("2");
+        page.Find("#filter-CompanyRule").Change("3");
+        page.Find("#filter-CostCentre").Change("4");
+        page.Find("#filter-Department").Change("5");
+        page.Find("#filter-Remuneration").Change("6");
+        page.Find("#filter-WorkPattern").Change("1");
+        page.Find("#filter-Company").Change("1");
+        page.WaitForAssertion(() => {
+            Assert.Equal(2, fixture.LastWorkforceQuery!.StatusId);
+            Assert.Equal(3, fixture.LastWorkforceQuery.CompanyRuleId);
+            Assert.Equal(4, fixture.LastWorkforceQuery.CostCentreId);
+            Assert.Equal(5, fixture.LastWorkforceQuery.DepartmentId);
+            Assert.Equal(6, fixture.LastWorkforceQuery.RemunerationDefinitionId);
+            Assert.Equal(1, fixture.LastWorkforceQuery.WorkPatternId);
+            Assert.Equal(1, fixture.LastWorkforceQuery.CompanyId);
+            Assert.Equal(0, fixture.LastWorkforceQuery.Offset);
+        });
+        Assert.Contains("MP - Monthly Permanent", page.Markup);
+        Assert.Contains("SAL - Salaried", page.Markup);
+        Assert.Contains("87 matching people", page.Markup); // Only one paged row in this fixture.
+        Assert.Contains("+10", page.Markup);
+    }
+
+    [Fact]
+    public void WorkforceCanCompareLastDecemberAndCustomSourceDates()
+    {
+        var fixture = (HrAccessTests.FixtureEmployeeRepository)Services.GetRequiredService<IEmployeeRepository>();
+        var page = Render<HrDashboard.Components.Pages.Employees.Index>();
+        page.FindAll("button").Single(b => b.TextContent.Contains("Now vs last December")).Click();
+        Assert.Equal(new DateTime(DateTime.Today.Year - 1, 12, 31), fixture.LastWorkforceQuery!.CompareDate);
+        page.Find("#as-of").Change("2026-11-30");
+        page.Find("#compare-date").Change("2025-12-31");
+        page.FindAll("button").Single(b => b.TextContent == "Apply filters").Click();
+        Assert.Equal(new DateTime(2026, 11, 30), fixture.LastWorkforceQuery.AsOfDate);
+        Assert.Equal(new DateTime(2025, 12, 31), fixture.LastWorkforceQuery.CompareDate);
+    }
+
+    [Fact]
+    public void WorkforceMissingSourcesShowUnavailableAndNoInventedZeroDelta()
+    {
+        Services.AddSingleton<IEmployeeRepository>(new HrAccessTests.FixtureEmployeeRepository { HasMonthlySnapshots = false });
+        var page = Render<HrDashboard.Components.Pages.Employees.Index>();
+        Assert.Contains("No snapshot imported", page.Markup);
+        Assert.Contains("Unavailable", page.Markup);
+        Assert.DoesNotContain("+10", page.Markup);
+    }
+
+    [Fact]
+    public void ImportDeletionNeedsConfirmationAndCanBeRestored()
+    {
+        var fixture = (HrAccessTests.FixtureImportRepository)Services.GetRequiredService<IEmployeeImportRepository>();
+        var page = Render<ReviewPage>(p => p.Add(x => x.BatchId, 43));
+        page.Find("#delete-import").Click();
+        Assert.Equal(0, fixture.DeletionCalls);
+        Assert.Contains("excluded from employee lists", page.Markup);
+        page.FindAll("button").Single(b => b.TextContent == "Cancel").Click();
+        Assert.Equal(0, fixture.DeletionCalls);
+        page.Find("#delete-import").Click();
+        page.Find("#confirm-import-removal").Click();
+        page.WaitForAssertion(() => Assert.Contains("Import deleted from reporting", page.Markup));
+        Assert.Equal(1, fixture.DeletionCalls);
+        Assert.Equal("test-user", fixture.DeletionActor);
+        Assert.Empty(page.FindAll("a[href='employees?asOf=2026-07-31']"));
+        page.Find("#restore-import").Click();
+        page.Find("#confirm-import-removal").Click();
+        page.WaitForAssertion(() => Assert.Contains("Import restored", page.Markup));
+        Assert.Single(page.FindAll("a[href='employees?asOf=2026-07-31']"));
+    }
+
+    [Fact]
+    public void ImportDeletionRechecksAdministratorAccessBeforeWriting()
+    {
+        Services.AddSingleton<AuthenticationStateProvider, ReaderAuthentication>();
+        var fixture = (HrAccessTests.FixtureImportRepository)Services.GetRequiredService<IEmployeeImportRepository>();
+        var page = Render<ReviewPage>(p => p.Add(x => x.BatchId, 43));
+        page.Find("#delete-import").Click();
+        page.Find("#confirm-import-removal").Click();
+        page.WaitForAssertion(() => Assert.NotEmpty(page.FindAll("[role=alert]")));
+        Assert.Equal(0, fixture.DeletionCalls);
+    }
+
+    private sealed class ReaderAuthentication : AuthenticationStateProvider
+    {
+        public override Task<AuthenticationState> GetAuthenticationStateAsync() => Task.FromResult(new AuthenticationState(new ClaimsPrincipal(new ClaimsIdentity([
+            new Claim(ClaimTypes.NameIdentifier, "reader-user"), new Claim(ClaimTypes.Role, "HRReader")], "Test"))));
     }
 
     private static AngleSharp.Dom.IElement ValidateButton(IRenderedComponent<UploadPage> page)

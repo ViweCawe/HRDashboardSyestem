@@ -17,10 +17,17 @@ public sealed class EmployeeImportRepository(ISqlConnectionFactory connections) 
             RowsJson = JsonSerializer.Serialize(preview.Rows), IssuesJson = JsonSerializer.Serialize(preview.Issues)
         }, commandType: CommandType.StoredProcedure, cancellationToken: cancellationToken));
     }
-    public async Task<IReadOnlyList<ImportBatch>> GetRecentAsync(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<ImportBatch>> GetRecentAsync(CancellationToken cancellationToken = default, bool includeDeleted = false)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
-        return (await connection.QueryAsync<ImportBatch>(new CommandDefinition("hr.spEmployeeImport_List", commandType: CommandType.StoredProcedure, cancellationToken: cancellationToken))).AsList();
+        return (await connection.QueryAsync<ImportBatch>(new CommandDefinition("hr.spEmployeeImport_List", new { IncludeDeleted = includeDeleted }, commandType: CommandType.StoredProcedure, cancellationToken: cancellationToken))).AsList();
+    }
+    public async Task SetDeletedAsync(long batchId, bool isDeleted, string actor, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(actor);
+        await using var connection = await connections.OpenAsync(cancellationToken);
+        await connection.ExecuteAsync(new CommandDefinition("hr.spEmployeeImport_SetDeleted", new { ImportBatchId = batchId, IsDeleted = isDeleted, Actor = actor },
+            commandType: CommandType.StoredProcedure, commandTimeout: 300, cancellationToken: cancellationToken));
     }
     public async Task<IReadOnlyList<ImportIssue>> GetIssuesAsync(long batchId, CancellationToken cancellationToken = default)
     {

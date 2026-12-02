@@ -373,6 +373,9 @@ BEGIN
         END;
         CLOSE rows_cursor;
         DEALLOCATE rows_cursor;
+        -- History refresh considers only published batches; this remains inside
+        -- the same transaction and rolls back with any subsequent conflict.
+        UPDATE hr.ImportBatch SET Status = 'Published' WHERE ImportBatchId = @ImportBatchId;
         DECLARE @HistoryEmploymentId bigint;
         DECLARE history_cursor CURSOR LOCAL FAST_FORWARD FOR
             SELECT DISTINCT ResolvedEmploymentId FROM hr.EmployeeImportRow WHERE ImportBatchId = @ImportBatchId;
@@ -402,7 +405,6 @@ BEGIN
               AND me.DateEngaged <= s.SnapshotDate AND (me.TerminationDate IS NULL OR me.TerminationDate >= s.SnapshotDate)
               AND me.EmploymentId <> s.EmploymentId) m
         WHERE s.SourceBatchId = @ImportBatchId AND m.Matches = 1;
-        UPDATE hr.ImportBatch SET Status = 'Published' WHERE ImportBatchId = @ImportBatchId;
         COMMIT;
     END TRY
     BEGIN CATCH

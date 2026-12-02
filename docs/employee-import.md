@@ -117,3 +117,13 @@ Staged only when every row is valid and no current issues remain. Refresh its
 review page after restarting the app; no source edit or re-upload is needed for
 this retired rule. Other errors still require review. Published batches, snapshots,
 source JSON and person records are unchanged. The script is safe to run again.
+
+## Import removal from the UI
+
+Open the batch as HRAdmin and select Delete import, then review the confirmation.
+This is audited, reversible removal from reporting; source records and identities
+remain retained. Enable Show deleted imports for restoration in the import centre
+to find and restore a batch. A deleted file/date re-upload returns that same deleted
+batch without revalidation or automatic publication. Same-date correction protection
+remains. See [workforce-reporting.md](workforce-reporting.md) for reporting effects
+and confirmed-movement safeguards.

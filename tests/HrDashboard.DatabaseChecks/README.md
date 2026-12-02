@@ -25,3 +25,10 @@ of passport-only Review batches, preservation of other errors/source data/publis
 snapshots, repeatability and successful explicit publication after the upgrade.
 
 Rejection checks verify the expected rule message as well as SQL error 50001. Historical-query checks require the expected nonempty engagement set; empty results cannot produce a pass. Fixture names and identifiers are unique per run, and rejected corrections are checked for rollback of both personal details and snapshots.
+
+Workforce scenarios cover combined status/company-rule/cost-centre/department/
+remuneration/schedule/search filters, full counts beyond pagination, seasonal/learner
+history, per-company dates, missing months versus empty cohorts/future engagements,
+and unknown source fields. Removal scenarios cover audit, list/report/profile
+exclusion, retained snapshots, duplicate-file behaviour, restoration, invalid batches
+and rollback when confirmed movement evidence would change.
