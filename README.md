@@ -84,3 +84,12 @@ existing company/code/engagement-date records. The overview compares imported
 monthly statuses. See docs/ui-import-testing.md for the baseline-first workflow
 and its coverage limits. Leave/Hours appear in the document dropdown but remain
 disabled pending their agreed source mappings.
+
+### Workforce view and import removal
+
+Employees now includes source-based status/type/cost-centre/department/schedule
+filters, full headcounts, selectable comparison dates, category charts and source
+details. HRAdmin can delete imports from reporting and restore them from the import
+centre, preserving source audit and confirmed movement evidence. After pulling,
+stop the app and run `bash scripts/setup-hr-database.sh` before starting it again.
+See [workforce reporting](docs/workforce-reporting.md) for usage, counts and limits.

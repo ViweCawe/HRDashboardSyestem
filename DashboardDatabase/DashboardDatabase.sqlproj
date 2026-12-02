@@ -57,6 +57,7 @@
   <ItemGroup>
     <Folder Include="Properties" />
     <Folder Include="Schemas" />
+    <Folder Include="Functions" />
     <Folder Include="Scripts" />
     <Folder Include="StoredProcedures" />
     <Folder Include="StoredProcedures\Employees" />
@@ -70,6 +71,9 @@
   <ItemGroup>
     <PostDeploy Include="Scripts\PostDeployment.sql" />
     <Build Include="Schemas\hr.sql" />
+    <Build Include="Functions\EmployeeWorkforceAt.sql" />
+    <Build Include="StoredProcedures\Employees\spEmployee_Workforce.sql" />
+    <Build Include="StoredProcedures\Imports\spEmployeeImport_SetDeleted.sql" />
     <Build Include="StoredProcedures\Employees\spEmployee_List.sql" />
     <Build Include="StoredProcedures\Employees\spEmployeeHistory_RefreshChanges.sql" />
     <Build Include="StoredProcedures\Employees\spEmployee_MonthlyCounts.sql" />

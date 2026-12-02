@@ -29,7 +29,7 @@ BEGIN
             SELECT @BatchId, SourceRowNumber, SourceField, RuleCode, Message, Severity
             FROM OPENJSON(@IssuesJson) WITH (SourceRowNumber int, SourceField nvarchar(100), RuleCode nvarchar(80), Message nvarchar(1000), Severity nvarchar(20));
         END;
-        ELSE IF @ExistingStatus <> 'Published' AND (@ExistingStatus = 'Review' OR @ExistingHistorical <> @IsHistorical)
+        ELSE IF @ExistingStatus NOT IN ('Published','Deleted') AND (@ExistingStatus = 'Review' OR @ExistingHistorical <> @IsHistorical)
         BEGIN
             -- A parser update or explicit mode change may accept the same source.
             -- Revalidate unpublished rows while retaining source JSON and staging IDs.

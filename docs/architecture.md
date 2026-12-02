@@ -36,7 +36,7 @@ Implement small end-to-end slices. Keep changes on feature branches and inspect 
 3. Confirm permanent/contract/learnership mappings and add maintained reference mappings rather than guessing from company-rule text.
 4. Implement hours import after confirming H.MM/decimal formatting and whether each category represents worked hours or paid premiums.
 5. Implement leave-balance import after confirming units and the period/YTD/cycle meaning of Taken.
-6. Add department/employment-type filters and charts, keeping report resolution within the source data's actual granularity.
+6. Workforce filters, comparisons and category charts are implemented; validate the actual source labels and complete company populations with HR. See workforce-reporting.md.
 7. Add the remaining profile/ER modules separately.
 
 ## SQL project visibility in Visual Studio
@@ -94,3 +94,16 @@ A transfer is automatically confirmed only when both snapshot values are known
 and the supplied effective date falls after the previous snapshot and on/before
 the new one. Missing historical fields or an effective date outside that interval
 produce an unconfirmed detected change, never a fabricated confirmed transfer.
+
+## Workforce reporting and removal
+
+The employee page calls `spEmployee_Workforce` through the feature repository.
+`EmployeeWorkforceAt` centralizes per-company monthly source selection for this
+report and the home monthly comparison. Filters/totals/breakdowns use both dated
+populations before paging. Source Company Rule and remuneration remain visible.
+
+Import deletion is audited and reversible. Only HRAdmin can confirm removal or
+restoration; the event handler rechecks authorization. SQL marks the batch Deleted
+and refreshes unconfirmed comparisons transactionally. Confirmed movement evidence
+is protected. Published source selection excludes deleted batches; physical source
+records and identities remain retained. See [workforce-reporting.md](workforce-reporting.md).

@@ -27,7 +27,7 @@
     </div></section>
     <aside class="hr-note-card"><AppIcon Name="file" /><h3>Before you upload</h3><p>A consistent export helps us connect the right records.</p><ul class="hr-checklist"><li><AppIcon Name="check" />Include employee code and engagement date.</li><li><AppIcon Name="check" />@(isHistorical ? "Existing company, employee code and engagement date provide the historical link. ID columns may be absent." : "Supply an ID number or an HR-validated passport number. ESS approvers may omit these.")</li><li><AppIcon Name="check" />Keep company and status columns included.</li><li><AppIcon Name="check" />Use dates in day/month/year or year/month/day format.</li></ul><a class="hr-inline-link mb-3" href="examples/employees.csv" download="employees-example.csv"><AppIcon Name="file" />Download example CSV</a><p class="hr-small">Reappointments remain separate engagements. Repeating the same file and date will not create duplicates.</p></aside>
 </div>
-<section class="hr-panel"><div class="hr-panel-header"><div><h2>Recent employee imports</h2><p>Track validation and publication for your latest 50 batches.</p></div><button class="btn btn-link" disabled="@busy" @onclick="LoadRecentAsync"><AppIcon Name="history" />Refresh</button></div>
+<section class="hr-panel"><div class="hr-panel-body"><label class="hr-check-label"><InputCheckbox id="include-deleted-imports" @bind-Value="includeDeleted" @bind-Value:after="LoadRecentAsync" disabled="@busy" />Show deleted imports for restoration</label></div><div class="hr-panel-header"><div><h2>Recent employee imports</h2><p>Track validation and publication for your latest 50 batches.</p></div><button class="btn btn-link" disabled="@busy" @onclick="LoadRecentAsync"><AppIcon Name="history" />Refresh</button></div>
 @if (batches.Count == 0) { <EmptyState Icon="upload" Title="Your first import starts here" Description="Choose an employee export above. After validation, your batch and any issues will appear here." /> }
 else { <div class="hr-table-wrap"><table class="hr-table"><thead><tr><th>File</th><th>Export date</th><th>Records</th><th>Status</th><th><span class="visually-hidden">Open batch</span></th></tr></thead><tbody>
 @foreach (var batch in batches) { <tr><td><a href="@($"imports/employees/{batch.ImportBatchId}")"><strong>@batch.FileName</strong></a><small>Batch #@batch.ImportBatchId @(batch.IsHistorical ? "· Historical" : "")</small></td><td>@batch.SourceAsOfDate.ToString("dd MMM yyyy")</td><td>@batch.RowCount.ToString("N0")</td><td><StatusBadge Status="@batch.Status" /></td><td><a class="hr-icon-link" href="@($"imports/employees/{batch.ImportBatchId}")" aria-label="@($"Review batch {batch.ImportBatchId}")"><AppIcon Name="arrow" /></a></td></tr> }
@@ -40,7 +40,7 @@ else { <div class="hr-table-wrap"><table class="hr-table"><thead><tr><th>File</t
     private bool isHistorical;
     private string delimiter = ",";
     private IBrowserFile? file;
-    private bool busy;
+    private bool busy, includeDeleted;
     private string? error;
     private IReadOnlyList<ImportBatch> batches = [];
     protected override Task OnInitializedAsync() => LoadRecentAsync();
@@ -49,7 +49,7 @@ else { <div class="hr-table-wrap"><table class="hr-table"><thead><tr><th>File</t
     private void ChooseFile(InputFileChangeEventArgs args) { file = args.FileCount == 1 ? args.File : null; error = null; }
     private async Task LoadRecentAsync()
     {
-        try { batches = await Imports.GetRecentAsync(); }
+        try { batches = await Imports.GetRecentAsync(includeDeleted: includeDeleted); }
         catch (Exception ex) when (ex is System.Data.Common.DbException or InvalidOperationException) { error = Errors.Report(ex, "Load recent imports"); }
     }
     private async Task StageAsync()

@@ -6,6 +6,7 @@ using ClassLibrary.ImportAndStaging.Data;
 using ClassLibrary.ImportAndStaging.Services;
 using ClassLibrary.ImportAndStaging.Models;
 using ClassLibrary.PeoplAndEmployment.Data;
+using ClassLibrary.PeoplAndEmployment.Models;
 using Dapper;
 using Microsoft.Data.SqlClient;
 
@@ -371,5 +372,118 @@ await imports.PublishAsync(upgradeBatch.ImportBatchId);
 Check((await imports.GetBatchAsync(upgradeBatch.ImportBatchId)) is { Status: "Published", PublishedRowCount: 1 }
     && await sql.ExecuteScalarAsync<string>("SELECT p.PassportNumber FROM hr.EmployeeImportRow r JOIN hr.Employment e ON e.EmploymentId=r.ResolvedEmploymentId JOIN hr.Person p ON p.PersonId=e.PersonId WHERE r.ImportBatchId=@id", new { id = upgradeBatch.ImportBatchId }) == "000pA-Fix/" + tag,
     "An upgraded passport-only batch publishes with its original HR passport value");
+// Workforce filters and comparisons use the full dated population, never one page.
+var wfCompany = "WF" + tag;
+var wfHeader = header + ",Company Rule,Remuneration Definition Header,COST_CENTRE - Cost Centre";
+string WorkforceRow(string code, string rule, string department, string costCentre, string remuneration, bool terminated = false) => string.Join(",", new[] {
+    code, "Workforce" + code, "Example", "2020/01/01", wfCompany + " - Workforce examples", terminated ? "T - Terminated" : "A - Active",
+    "WF-ID-" + code + "-" + tag, terminated ? "2026/11/15" : "", "", "WJ" + tag + " - Example job",
+    department, "", rule, remuneration, costCentre });
+var wfOps = "WO" + tag + " - Workforce Operations";
+var wfRetail = "WR" + tag + " - Workforce Retail";
+var wfCost = "WC" + tag + " - Workforce Cost Centre";
+var wfPriorRows = WorkforceRow("WF001", "SEAS - Seasonal", wfOps, wfCost, "SHIFT - Salaried 0.5") + "\n" +
+    WorkforceRow("WF002", "SEAS - Seasonal", wfOps, wfCost, "SHIFT - Salaried 0.5") + "\n" +
+    WorkforceRow("WF003", "LEARN - Learner", wfOps, wfCost, "SHIFT - Salaried 0.5");
+var wfCurrentRows = WorkforceRow("WF001", "SEAS - Seasonal", wfRetail, wfCost, "SHIFT - Salaried 0.5") + "\n" +
+    WorkforceRow("WF002", "PERM - Permanent", wfOps, wfCost, "OFFICE - Salaried", true) + "\n" +
+    WorkforceRow("WF003", "PERM - Permanent", wfOps, wfCost, "OFFICE - Salaried");
+var wfPriorDate = new DateTime(2025, 12, 31);
+var wfCurrentDate = new DateTime(2026, 11, 30);
+var wfPrior = await Stage(wfHeader + "\n" + wfPriorRows, wfPriorDate);
+await imports.PublishAsync(wfPrior.ImportBatchId);
+var wfMidMonth = await Stage(wfHeader + "\n" + wfPriorRows, new DateTime(2026, 11, 15));
+await imports.PublishAsync(wfMidMonth.ImportBatchId);
+var wfCurrent = await Stage(wfHeader + "\n" + wfCurrentRows, wfCurrentDate);
+await imports.PublishAsync(wfCurrent.ImportBatchId);
+var wfCompanyId = await sql.ExecuteScalarAsync<int>("SELECT CompanyId FROM hr.Company WHERE Code=@wfCompany", new { wfCompany });
+var wfQuery = new EmployeeWorkforceQuery { AsOfDate = wfCurrentDate, CompareDate = wfPriorDate, CompanyId = wfCompanyId, PageSize = 1 };
+var wfReport = await employees.GetWorkforceAsync(wfQuery);
+Check(wfReport.Employees.Count == 1 && wfReport.Periods.Single(p => !p.IsComparison) is { People: 3, ActivePeople: 2, Engagements: 3 }
+    && wfReport.Periods.Single(p => p.IsComparison) is { People: 3, ActivePeople: 3 },
+    "Workforce totals cover all filtered people beyond the paged rows and compare frozen statuses");
+Check(wfReport.Breakdowns.Single(g => g.Dimension == "CompanyRule" && g.IsComparison && g.Name == "Seasonal").People == 2
+    && wfReport.Breakdowns.Single(g => g.Dimension == "CompanyRule" && !g.IsComparison && g.Name == "Seasonal").People == 1
+    && wfReport.Breakdowns.Single(g => g.Dimension == "CompanyRule" && g.IsComparison && g.Name == "Learner").People == 1,
+    "Seasonal and learner comparisons use the company rule recorded in each source snapshot");
+var wfPermanent = await sql.ExecuteScalarAsync<int>("SELECT CompanyRuleId FROM hr.CompanyRule WHERE CompanyId=@wfCompanyId AND Code='PERM'", new { wfCompanyId });
+var wfActive = await sql.ExecuteScalarAsync<int>("SELECT EmployeeStatusId FROM hr.EmployeeStatus WHERE Code='A'");
+var wfDepartment = await sql.ExecuteScalarAsync<int>("SELECT DepartmentId FROM hr.Department WHERE Code=@code", new { code = "WO" + tag });
+var wfCentre = await sql.ExecuteScalarAsync<int>("SELECT CostCentreId FROM hr.CostCentre WHERE Code=@code", new { code = "WC" + tag });
+var wfOffice = await sql.ExecuteScalarAsync<int>("SELECT RemunerationDefinitionId FROM hr.RemunerationDefinition WHERE CompanyId=@wfCompanyId AND Code='OFFICE'", new { wfCompanyId });
+var wfFiltered = await employees.GetWorkforceAsync(wfQuery with { StatusId = wfActive, CompanyRuleId = wfPermanent, DepartmentId = wfDepartment, CostCentreId = wfCentre, RemunerationDefinitionId = wfOffice, WorkPatternId = 1, Search = "WF003" });
+Check(wfFiltered.Employees.Single() is { EmployeeCode: "WF003", CompanyRuleName: "Permanent", RemunerationDefinitionName: "Salaried", WorkPatternName: "Office workers (Monday–Friday)", CostCentreName: "Workforce Cost Centre" }
+    && wfFiltered.Periods.Single(p => !p.IsComparison).People == 1 && wfFiltered.Periods.Single(p => p.IsComparison).People == 0,
+    "All workforce dimensions and search combine identically in both periods; a known empty cohort is zero");
+var wfBeforeLatest = await employees.GetWorkforceAsync(wfQuery with { AsOfDate = new DateTime(2026, 11, 20) });
+Check(wfBeforeLatest.Periods.Single(p => !p.IsComparison) is { ActivePeople: 3, LastSnapshotDate: not null }
+    && wfBeforeLatest.Periods.Single(p => !p.IsComparison).LastSnapshotDate == new DateTime(2026, 11, 15),
+    "Workforce date filtering never takes an export after the requested date");
+var wfMissing = await employees.GetWorkforceAsync(wfQuery with { AsOfDate = new DateTime(2026, 10, 31) });
+Check(wfMissing.Employees.Count == 0 && wfMissing.Periods.Single(p => !p.IsComparison) is { People: null, ActivePeople: null, LastSnapshotDate: null },
+    "Missing workforce months remain unavailable instead of carrying a previous status or inventing zero");
+Check(wfReport.Options.Any(o => o.Dimension == "CompanyRule" && o.Name == "Learner")
+    && wfReport.Options.Any(o => o.Dimension == "Remuneration" && o.Name == "Salaried 0.5"),
+    "Filter options include comparison-period categories and unpaged remuneration values");
+var wfUnknown = await employees.GetWorkforceAsync(wfQuery with { CompanyId = await sql.ExecuteScalarAsync<int>("SELECT CompanyId FROM hr.Company WHERE Code=@historicalCompany", new { historicalCompany }), AsOfDate = new DateTime(2026, 10, 31) });
+Check(wfUnknown.Breakdowns.Any(g => !g.IsComparison && g.Dimension == "CompanyRule" && g.ValueId is null && g.Name == "Not supplied" && g.People == 2),
+    "Missing historical company rules remain an unknown category rather than guessed permanent/contract types");
+Check(wfReport.Breakdowns.Single(g => g.Dimension == "WorkPattern" && !g.IsComparison && g.ValueId == 1).People == 2
+    && wfReport.Breakdowns.Single(g => g.Dimension == "WorkPattern" && g.IsComparison && g.ValueId == 2).People == 3
+    && wfUnknown.Breakdowns.Any(g => !g.IsComparison && g.Dimension == "WorkPattern" && g.ValueId == 0),
+    "Office/shift groups follow the supplied remuneration mapping; absent remuneration stays unclassified");
+
+var wfSecondCsv = wfHeader + "\n" + WorkforceRow("WF999", "SEAS - Seasonal", wfOps, wfCost, "SHIFT - Salaried 0.5").Replace(wfCompany + " - Workforce examples", "WFSECOND" + tag + " - Second workforce company").Replace("2020/01/01", "2027/01/01");
+var wfSecondBatch = await Stage(wfSecondCsv, new DateTime(2026, 11, 20));
+await imports.PublishAsync(wfSecondBatch.ImportBatchId);
+Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.EmployeeWorkforceAt(@date) WHERE CompanyId=@wfCompanyId OR CompanyId IN (SELECT CompanyId FROM hr.Company WHERE Code=@second)", new { date = wfCurrentDate, wfCompanyId, second = "WFSECOND" + tag }) == 4,
+    "Companies exported on different dates each retain their own latest monthly source rows");
+var wfFutureCompany = await sql.ExecuteScalarAsync<int>("SELECT CompanyId FROM hr.Company WHERE Code=@second", new { second = "WFSECOND" + tag });
+Check((await employees.GetWorkforceAsync(wfQuery with { CompanyId = wfFutureCompany })).Periods.Single(p => !p.IsComparison) is { People: 0, ActivePeople: 0, LastSnapshotDate: not null },
+    "An imported month containing only future engagements is a known zero, not a missing export");
+
+// Deletion excludes reports while retaining sources and identity; restoration is explicit.
+var wfSnapshotCount = await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.EmployeeSnapshot WHERE SourceBatchId=@id", new { id = wfCurrent.ImportBatchId });
+await imports.SetDeletedAsync(wfCurrent.ImportBatchId, true, "test-admin");
+Check((await imports.GetBatchAsync(wfCurrent.ImportBatchId)) is { Status: "Deleted", DeletedBy: "test-admin", DeletedOn: not null }
+    && !(await imports.GetRecentAsync()).Any(b => b.ImportBatchId == wfCurrent.ImportBatchId)
+    && (await imports.GetRecentAsync(includeDeleted: true)).Any(b => b.ImportBatchId == wfCurrent.ImportBatchId),
+    "Admin deletion records the actor, hides normal imports and permits audited restoration");
+var wfAfterDelete = await employees.GetWorkforceAsync(wfQuery);
+Check(wfAfterDelete.Periods.Single(p => !p.IsComparison).ActivePeople == 3
+    && wfAfterDelete.Periods.Single(p => !p.IsComparison).LastSnapshotDate == new DateTime(2026, 11, 15),
+    "Deleting the latest published export uses the remaining actual snapshot in that month");
+var wfPersonEmployment = await sql.ExecuteScalarAsync<long>("SELECT EmploymentId FROM hr.EmployeeSnapshot WHERE SourceBatchId=@id AND EmploymentId IN (SELECT EmploymentId FROM hr.Employment WHERE EmployeeCode='WF002')", new { id = wfCurrent.ImportBatchId });
+Check((await employees.GetOverviewAsync(wfPersonEmployment)) is { Employee.StatusName: "Active", History.Count: 2 }
+    && await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.EmployeeSnapshot WHERE SourceBatchId=@id", new { id = wfCurrent.ImportBatchId }) == wfSnapshotCount,
+    "Deleted snapshots leave profile/report history while source snapshot rows remain retained");
+var wfDeletedOn = (await imports.GetBatchAsync(wfCurrent.ImportBatchId))!.DeletedOn;
+await imports.SetDeletedAsync(wfCurrent.ImportBatchId, true, "another-admin");
+Check((await imports.GetBatchAsync(wfCurrent.ImportBatchId))!.DeletedOn == wfDeletedOn,
+    "Repeated deletion is idempotent and preserves the original deletion audit");
+await Rejected(wfCurrent.ImportBatchId, "Resolve the source validation errors", "A deleted batch cannot be published accidentally");
+Check((await Stage(wfHeader + "\n" + wfCurrentRows, wfCurrentDate)).Status == "Deleted",
+    "Re-uploading the same deleted file does not silently restore or duplicate its records");
+await imports.SetDeletedAsync(wfMidMonth.ImportBatchId, true, "test-admin");
+Check((await employees.GetWorkforceAsync(wfQuery)).Periods.Single(p => !p.IsComparison).People is null,
+    "Removing all exports from a month makes it unavailable instead of carrying old employees forward");
+await imports.SetDeletedAsync(wfCurrent.ImportBatchId, false, "test-admin");
+Check((await employees.GetWorkforceAsync(wfQuery)).Periods.Single(p => !p.IsComparison).ActivePeople == 2
+    && await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.EmployeeSnapshot WHERE SourceBatchId=@id", new { id = wfCurrent.ImportBatchId }) == wfSnapshotCount,
+    "Restoring a published batch restores workforce counts without duplicate snapshots");
+try
+{
+    await imports.SetDeletedAsync(confirmedTransfer.ImportBatchId, true, "test-admin");
+    throw new InvalidOperationException("Deleted evidence for a confirmed movement.");
+}
+catch (SqlException ex) when (ex.Number == 50001 && ex.Message.Contains("confirmed movement comparison", StringComparison.OrdinalIgnoreCase))
+{
+    Check((await imports.GetBatchAsync(confirmedTransfer.ImportBatchId))?.Status == "Published",
+        "Confirmed movement evidence blocks deletion and rolls the batch status back");
+}
+await imports.SetDeletedAsync(invalid.ImportBatchId, true, "test-admin");
+await imports.SetDeletedAsync(invalid.ImportBatchId, false, "test-admin");
+Check((await imports.GetBatchAsync(invalid.ImportBatchId)) is { Status: "Review", IssueCount: > 0 },
+    "Restoring an invalid unpublished import retains its review errors and cannot bypass validation");
 Console.WriteLine("Database behaviour checks completed. Drop the disposable database after review.");
 return 0;

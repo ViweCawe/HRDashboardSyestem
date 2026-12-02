@@ -2,6 +2,8 @@ namespace ClassLibrary.PeoplAndEmployment.Models;
 
 public sealed class EmployeeHistoryItem
 {
+    public string? CompanyRuleName { get; set; }
+    public string? RemunerationDefinitionName { get; set; }
     public DateTime SnapshotDate { get; set; }
     public DateTime? PlannedEndDate { get; set; }
     public DateTime? TerminationDate { get; set; }

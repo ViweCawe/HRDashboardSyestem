@@ -2,7 +2,7 @@ CREATE PROCEDURE [hr].[spEmployeeImport_Dashboard]
 AS
 BEGIN
     SET NOCOUNT ON;
-    SELECT (SELECT COUNT_BIG(*) FROM hr.Employment) EmployeeRecords,
+    SELECT (SELECT COUNT_BIG(*) FROM hr.Employment e WHERE EXISTS (SELECT 1 FROM hr.EmployeeSnapshot s JOIN hr.ImportBatch source ON source.ImportBatchId = s.SourceBatchId AND source.Status = 'Published' WHERE s.EmploymentId = e.EmploymentId)) EmployeeRecords,
         COUNT_BIG(CASE WHEN b.Status = 'Published' THEN 1 END) PublishedImports,
         COUNT_BIG(CASE WHEN b.Status = 'Review' THEN 1 END) NeedsReview,
         COUNT_BIG(CASE WHEN b.Status = 'Staged' THEN 1 END) ReadyToPublish,

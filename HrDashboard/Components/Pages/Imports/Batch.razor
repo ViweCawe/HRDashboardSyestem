@@ -3,6 +3,9 @@
 @rendermode InteractiveServer
 @inject IEmployeeImportRepository Imports
 @inject HrErrorReporter Errors
+@inject AuthenticationStateProvider Authentication
+@inject IAuthorizationService Authorization
+@using System.Security.Claims
 
 <PageTitle>Review import · HR Dashboard</PageTitle>
 <a class="hr-back-link" href="imports/employees"><AppIcon Name="back" />Back to import centre</a>
@@ -19,8 +22,29 @@ else if (batch is not null)
     <section class="hr-panel"><div class="hr-panel-header"><div><h2>@batch.FileName</h2><p>Batch #@batch.ImportBatchId · @(batch.IsHistorical ? "Historical employee snapshot" : "Employee snapshot")</p></div>
     @if (batch.Status == "Staged" && batch.IssueCount == 0) { <button class="btn btn-primary" disabled="@busy" @onclick="PublishAsync"><AppIcon Name="check" />@(busy ? "Publishing…" : batch.RowCount == 1 ? "Publish 1 record" : $"Publish {batch.RowCount:N0} records")</button> }
     else if (batch.Status == "Published") { <a class="btn btn-primary" href="@($"employees?asOf={batch.SourceAsOfDate:yyyy-MM-dd}")">View employees<AppIcon Name="arrow" /></a> }
-    else { <a class="btn btn-outline-secondary" href="imports/employees"><AppIcon Name="upload" />Upload corrected file</a> }
-    </div><div class="hr-panel-body"><p class="hr-muted hr-small mb-0">@(batch.Status == "Published" ? "These records are published. This same file and date will not create duplicate records." : batch.IssueCount > 0 ? "This batch needs review. Correct the source file, then upload a new version. Publication is blocked while issues remain." : "File validation passed. Publication will also check existing people and employment history before saving any changes.")</p></div></section>
+    else if (batch.Status != "Deleted") { <a class="btn btn-outline-secondary" href="imports/employees"><AppIcon Name="upload" />Upload corrected file</a> }
+    </div><div class="hr-panel-body"><p class="hr-muted hr-small mb-0">@(batch.Status == "Deleted" ? "This import is deleted from reporting. Its source records remain available for audit and restoration." : batch.Status == "Published" ? "These records are published. This same file and date will not create duplicate records." : batch.IssueCount > 0 ? "This batch needs review. Correct the source file, then upload a new version. Publication is blocked while issues remain." : "File validation passed. Publication will also check existing people and employment history before saving any changes.")</p></div></section>
+    <section class="hr-panel"><div class="hr-panel-body">
+        @if (pendingDeletion is bool remove)
+        {
+            <div role="alert"><h2>@(remove ? "Delete this import from reporting?" : "Restore this import?")</h2>
+                <p><strong>@batch.FileName</strong> · @batch.SourceAsOfDate.ToString("dd MMM yyyy") · @batch.RowCount.ToString("N0") source rows.</p>
+                <p>@(remove ? "The batch will leave the normal import list. Its published snapshots will be excluded from employee lists, comparisons and history. Source records and employee identities remain retained; this does not undo changes to personal details or terminate employees. You can restore the import later." : "The batch will return to its previous status. Previously published snapshots will be included in reports again.")</p>
+                <p>Changes that affect evidence for a confirmed employee movement require HR review.</p>
+                <button id="confirm-import-removal" class="btn btn-danger" disabled="@busy" @onclick="ConfirmDeletionAsync">@(busy ? "Saving…" : remove ? "Confirm deletion" : "Confirm restoration")</button>
+                <button class="btn btn-outline-secondary" disabled="@busy" @onclick="() => pendingDeletion = null">Cancel</button>
+            </div>
+        }
+        else if (batch.Status == "Deleted")
+        {
+            <p>This import is excluded from reporting. Last deleted: @batch.DeletedOn?.ToString("dd MMM yyyy").</p>
+            <button id="restore-import" class="btn btn-outline-secondary" disabled="@busy" @onclick="() => pendingDeletion = false">Restore import</button>
+        }
+        else
+        {
+            <button id="delete-import" class="btn btn-outline-danger" disabled="@busy" @onclick="() => pendingDeletion = true">Delete import</button>
+        }
+    </div></section>
     @if (batch.Status == "Review" && !batch.IsHistorical && issues.Any(i => i.RuleCode == "MissingIdentity"))
     {
         <section class="hr-note-card">
@@ -48,7 +72,8 @@ else if (batch is not null)
     private string rowStatus = "";
     private int offset;
     private bool loading, busy;
-    protected override async Task OnParametersSetAsync() { batch = null; rows = []; issues = []; message = null; offset = 0; rowStatus = ""; await LoadAsync(); }
+    private bool? pendingDeletion;
+    protected override async Task OnParametersSetAsync() { batch = null; rows = []; issues = []; message = null; pendingDeletion = null; offset = 0; rowStatus = ""; await LoadAsync(); }
     private async Task LoadAsync()
     {
         loading = true; error = null;
@@ -71,6 +96,25 @@ else if (batch is not null)
     private Task FilterRowsAsync() => ChangePageAsync(0);
     private Task PreviousAsync() => ChangePageAsync(offset - 50);
     private Task NextAsync() => ChangePageAsync(offset + 50);
+    private async Task ConfirmDeletionAsync()
+    {
+        if (busy || batch is null || pendingDeletion is not bool remove) return;
+        busy = true; error = null;
+        try
+        {
+            var user = (await Authentication.GetAuthenticationStateAsync()).User;
+            if (!(await Authorization.AuthorizeAsync(user, HrPolicies.Import)).Succeeded)
+                throw new InvalidOperationException("HR administrator access is required.");
+            var actor = user.FindFirstValue(ClaimTypes.NameIdentifier) ?? throw new InvalidOperationException("Sign in before changing imports.");
+            await Imports.SetDeletedAsync(BatchId, remove, actor);
+            pendingDeletion = null;
+            await LoadAsync();
+            message = remove ? "Import deleted from reporting. Source records are retained and can be restored." : "Import restored to its previous status.";
+        }
+        catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number == 50001) { error = ex.Message; }
+        catch (Exception ex) when (ex is System.Data.Common.DbException or InvalidOperationException) { error = Errors.Report(ex, "Change import deletion status"); }
+        finally { busy = false; }
+    }
     private async Task PublishAsync()
     {
         if (busy || batch is null || batch.Status != "Staged" || batch.IssueCount != 0) return;

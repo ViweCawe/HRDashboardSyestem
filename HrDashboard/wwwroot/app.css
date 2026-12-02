@@ -1483,3 +1483,11 @@ summary:focus-visible {
 .hr-metric strong {
   overflow-wrap: anywhere;
 }
+
+.hr-workforce-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin: 1rem 0; }
+.hr-workforce-presets { display: flex; gap: .5rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.hr-comparison-bars { display: grid; gap: 4px; margin-top: 8px; min-width: 100px; }
+.hr-comparison-bars span { display: block; height: 6px; border-radius: 3px; }
+.hr-comparison-bars .previous { background: #aecfbe; }
+.hr-comparison-bars .current { background: #237957; }
+@media (max-width: 800px) { .hr-workforce-filters { grid-template-columns: 1fr; } }

@@ -6,15 +6,14 @@ BEGIN
     -- only obsolete, unconfirmed derived comparisons may be replaced.
     IF @@TRANCOUNT = 0 THROW 50001, 'History refresh requires the publication transaction.', 1;
     DECLARE @Pairs TABLE (SnapshotId bigint PRIMARY KEY, PreviousSnapshotId bigint);
-    INSERT @Pairs SELECT SnapshotId, LAG(SnapshotId) OVER (ORDER BY SnapshotDate)
-        FROM hr.EmployeeSnapshot WHERE EmploymentId = @EmploymentId;
-    IF EXISTS (SELECT 1 FROM hr.EmploymentChange c JOIN @Pairs p ON p.SnapshotId = c.NewSnapshotId
-        WHERE c.EmploymentId = @EmploymentId AND c.IsConfirmed = 1
-            AND (p.PreviousSnapshotId IS NULL OR p.PreviousSnapshotId <> c.PreviousSnapshotId))
-        THROW 50001, 'Historical backfill changes a confirmed movement comparison. HR review is required before publication.', 1;
-    DELETE c FROM hr.EmploymentChange c JOIN @Pairs p ON p.SnapshotId = c.NewSnapshotId
-        WHERE c.EmploymentId = @EmploymentId AND c.IsConfirmed = 0
-            AND (p.PreviousSnapshotId IS NULL OR p.PreviousSnapshotId <> c.PreviousSnapshotId);
+    INSERT @Pairs SELECT s.SnapshotId, LAG(s.SnapshotId) OVER (ORDER BY s.SnapshotDate)
+        FROM hr.EmployeeSnapshot s JOIN hr.ImportBatch b ON b.ImportBatchId = s.SourceBatchId
+        WHERE s.EmploymentId = @EmploymentId AND b.Status = 'Published';
+    IF EXISTS (SELECT 1 FROM hr.EmploymentChange c WHERE c.EmploymentId = @EmploymentId AND c.IsConfirmed = 1
+        AND NOT EXISTS (SELECT 1 FROM @Pairs p WHERE p.SnapshotId = c.NewSnapshotId AND p.PreviousSnapshotId = c.PreviousSnapshotId))
+        THROW 50001, 'This operation changes a confirmed movement comparison. HR review is required before changing its source snapshots.', 1;
+    DELETE c FROM hr.EmploymentChange c WHERE c.EmploymentId = @EmploymentId AND c.IsConfirmed = 0
+        AND NOT EXISTS (SELECT 1 FROM @Pairs p WHERE p.SnapshotId = c.NewSnapshotId AND p.PreviousSnapshotId = c.PreviousSnapshotId);
     INSERT hr.EmploymentChange (EmploymentId, PreviousSnapshotId, NewSnapshotId, ChangedField, OldValue, NewValue,
         ChangeType, EffectiveDate, DetectedOn, IsConfirmed, SourceBatchId)
     SELECT @EmploymentId, p.SnapshotId, n.SnapshotId, v.ChangedField, v.OldValue, v.NewValue,
