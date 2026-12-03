@@ -22,8 +22,19 @@
 <MessageBanner Message="@error" Tone="error" />
 @if (!databaseReady && !loadingRecent) { <MessageBanner Tone="info" Message="Upload is paused until the HR database connection and import definitions are ready. Use Refresh below after the database is updated." /> }
 <div class="hr-two-col">
-    <section class="hr-panel"><div class="hr-panel-header"><div><h2>Upload employee records</h2><p>Use the employee list exported from Sage.</p></div><span class="hr-tag">CSV</span></div><div class="hr-panel-body">
-        <div class="hr-form-grid"><div class="hr-field"><label for="source-date">Snapshot as-of date</label><InputDate id="source-date" class="form-control" @bind-Value="asOf" disabled="@(busy || !databaseReady || documentType != "Employees")" /><p>Required: choose the date this list represents, not the upload date. Use a complete list for monthly comparisons.</p></div><div class="hr-field"><label for="delimiter">CSV delimiter</label><select id="delimiter" class="form-select" @bind="delimiter" disabled="@busy"><option value=",">Comma (,)</option><option value=";">Semicolon (;)</option></select><p>Choose the separator used in your file.</p></div></div>
+    <section class="hr-panel">
+        <div class="hr-panel-header">
+            <div>
+                <h2>Upload employee records</h2>
+                <p>Use the employee list exported from Sage.</p>
+            </div>
+            <span class="hr-tag">CSV</span>
+        </div>
+        <div class="hr-panel-body">
+        <div class="hr-form-grid">
+            <div class="hr-field">
+                <label for="source-date">Snapshot as-of date</label>
+                <InputDate id="source-date" class="form-control" @bind-Value="asOf" disabled="@(busy || !databaseReady || documentType != "Employees")" /><p>Required: choose the date this list represents, not the upload date. Use a complete list for monthly comparisons.</p></div><div class="hr-field"><label for="delimiter">CSV delimiter</label><select id="delimiter" class="form-select" @bind="delimiter" disabled="@busy"><option value=",">Comma (,)</option><option value=";">Semicolon (;)</option></select><p>Choose the separator used in your file.</p></div></div>
         <div class="hr-field mb-3"><label class="hr-check-label"><InputCheckbox id="historical-mode" @bind-Value="isHistorical" disabled="@(busy || !databaseReady || documentType != "Employees")" />Historical snapshot — link existing employees only</label><p>Use for older lists without ID columns. Company, employee code, engagement date and status are required. Other missing attributes stay unknown.</p></div><div class="hr-upload-box"><span class="hr-upload-symbol"><AppIcon Name="upload" /></span><h3>Choose your employee export</h3><p>UTF-8 CSV · Up to 5 MB · Maximum 20,000 records</p><label class="visually-hidden" for="employee-file">Employee CSV file</label><InputFile id="employee-file" class="form-control hr-file-input" accept=".csv" OnChange="ChooseFile" @key="(documentType, fileInputVersion)" disabled="@(busy || !databaseReady || documentType != "Employees")" />@if (file is not null) { <p class="hr-file-info">@file.Name · @((file.Size / 1024d).ToString("N1")) KB</p> }</div>
         <div class="hr-form-footer"><small><AppIcon Name="shield" />Publication adds a dated snapshot; earlier snapshots remain available.</small><button class="btn btn-primary" disabled="@(busy || !databaseReady || file is null || asOf is null || documentType != "Employees")" @onclick="StageAsync">@(busy ? "Validating…" : "Validate file")<AppIcon Name="arrow" /></button></div>
     </div></section>
