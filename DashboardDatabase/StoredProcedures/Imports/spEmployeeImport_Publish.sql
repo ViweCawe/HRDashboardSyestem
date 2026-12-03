@@ -34,8 +34,6 @@ BEGIN
         DECLARE @GenderCode nvarchar(30);
         DECLARE @RacialGroupCode nvarchar(30);
         DECLARE @Disability nvarchar(100);
-        DECLARE @CompanyCode nvarchar(30);
-        DECLARE @CompanyName nvarchar(200);
         DECLARE @DepartmentCode nvarchar(30);
         DECLARE @DepartmentName nvarchar(200);
         DECLARE @CostCentreCode nvarchar(30);
@@ -46,8 +44,6 @@ BEGIN
         DECLARE @PositionName nvarchar(200);
         DECLARE @EmployeeStatusCode nvarchar(30);
         DECLARE @EmployeeStatusName nvarchar(200);
-        DECLARE @EmploymentTypeCode nvarchar(30);
-        DECLARE @EmploymentTypeName nvarchar(200);
         DECLARE @CompanyRuleCode nvarchar(30);
         DECLARE @CompanyRuleName nvarchar(200);
         DECLARE @RemunerationDefinitionCode nvarchar(50);
@@ -59,13 +55,11 @@ BEGIN
         DECLARE @PlannedEndDate date;
         DECLARE @IdentityExempt bit;
         DECLARE @DateOfBirth date;
-        DECLARE @CompanyId int;
         DECLARE @DepartmentId int;
         DECLARE @CostCentreId int;
         DECLARE @JobTitleId int;
         DECLARE @PositionId int;
         DECLARE @EmployeeStatusId int;
-        DECLARE @EmploymentTypeId int;
         DECLARE @CompanyRuleId int;
         DECLARE @RemunerationDefinitionId int;
         DECLARE @TerminationReasonId int;
@@ -87,8 +81,6 @@ BEGIN
                 @GenderCode = [GenderCode],
                 @RacialGroupCode = [RacialGroupCode],
                 @Disability = [Disability],
-                @CompanyCode = [CompanyCode],
-                @CompanyName = [CompanyName],
                 @DepartmentCode = [DepartmentCode],
                 @DepartmentName = [DepartmentName],
                 @CostCentreCode = [CostCentreCode],
@@ -99,10 +91,8 @@ BEGIN
                 @PositionName = [PositionName],
                 @EmployeeStatusCode = [EmployeeStatusCode],
                 @EmployeeStatusName = [EmployeeStatusName],
-                @EmploymentTypeCode = [EmploymentTypeCode],
-                @EmploymentTypeName = [EmploymentTypeName],
-                @CompanyRuleCode = [CompanyRuleCode],
-                @CompanyRuleName = [CompanyRuleName],
+                @CompanyRuleCode = COALESCE([CompanyRuleCode], JSON_VALUE(@Json, '$.EmploymentTypeCode')),
+                @CompanyRuleName = COALESCE([CompanyRuleName], JSON_VALUE(@Json, '$.EmploymentTypeName')),
                 @RemunerationDefinitionCode = [RemunerationDefinitionCode],
                 @RemunerationDefinitionName = [RemunerationDefinitionName],
                 @TerminationReasonCode = [TerminationReasonCode],
@@ -120,8 +110,6 @@ BEGIN
                 [GenderCode] nvarchar(30),
                 [RacialGroupCode] nvarchar(30),
                 [Disability] nvarchar(100),
-                [CompanyCode] nvarchar(30),
-                [CompanyName] nvarchar(200),
                 [DepartmentCode] nvarchar(30),
                 [DepartmentName] nvarchar(200),
                 [CostCentreCode] nvarchar(30),
@@ -132,8 +120,6 @@ BEGIN
                 [PositionName] nvarchar(200),
                 [EmployeeStatusCode] nvarchar(30),
                 [EmployeeStatusName] nvarchar(200),
-                [EmploymentTypeCode] nvarchar(30),
-                [EmploymentTypeName] nvarchar(200),
                 [CompanyRuleCode] nvarchar(30),
                 [CompanyRuleName] nvarchar(200),
                 [RemunerationDefinitionCode] nvarchar(50),
@@ -144,7 +130,16 @@ BEGIN
                 [TerminationDate] date,
                 [PlannedEndDate] date,
                 [DateOfBirth] date);
-            IF @EmployeeStatusCode = 'A' OR @EmployeeStatusName = 'Active'
+            IF UPPER(@EmployeeStatusCode) IN ('A','N') OR UPPER(@EmployeeStatusName) IN ('ACTIVE','NEW')
+            BEGIN
+                SET @EmployeeStatusCode = 'A'; SET @EmployeeStatusName = 'Active';
+            END
+            ELSE IF UPPER(@EmployeeStatusCode) = 'T' OR UPPER(@EmployeeStatusName) = 'TERMINATED'
+            BEGIN
+                SET @EmployeeStatusCode = 'T'; SET @EmployeeStatusName = 'Terminated';
+            END
+            ELSE THROW 50001, 'Unmapped employee status. Use Active, New, or Terminated.', 1;
+            IF @EmployeeStatusCode = 'A'
             BEGIN
                 SET @PlannedEndDate = COALESCE(@PlannedEndDate, @TerminationDate);
                 SET @TerminationDate = NULL;
@@ -155,11 +150,10 @@ BEGIN
             BEGIN
                 SET @PersonId = NULL;
                 SELECT @PersonId = e.PersonId FROM hr.Employment e WITH (UPDLOCK, HOLDLOCK)
-                JOIN hr.Company c ON c.CompanyId = e.CompanyId
-                WHERE c.Code = @CompanyCode AND e.EmployeeCode = @EmployeeCode AND e.DateEngaged = @DateEngaged;
+                WHERE e.EmployeeCode = @EmployeeCode AND e.DateEngaged = @DateEngaged;
                 IF @PersonId IS NULL
                 BEGIN
-                    SET @ReviewMessage = CONCAT('Historical row ', @SourceRowNumber, ' has no existing company/code/engagement-date match. Import the identified employee baseline first or ask HR to review the binding.');
+                    SET @ReviewMessage = CONCAT('Historical row ', @SourceRowNumber, ' has no existing code/engagement-date match. Import the identified employee baseline first or ask HR to review the binding.');
                     THROW 50001, @ReviewMessage, 1;
                 END;
                 IF @EmployeeStatusCode IS NULL OR @DateEngaged IS NULL
@@ -179,7 +173,7 @@ BEGIN
             BEGIN
                 IF @NationalId IS NULL AND @PassportNumber IS NULL AND @IdentityExempt = 0
                     THROW 50001, 'A row has no reliable person identifier.', 1;
-                IF @EmployeeCode IS NULL OR @CompanyCode IS NULL OR @EmployeeStatusCode IS NULL OR @DateEngaged IS NULL OR @FirstName IS NULL OR @LastName IS NULL
+                IF @EmployeeCode IS NULL OR @EmployeeStatusCode IS NULL OR @DateEngaged IS NULL OR @FirstName IS NULL OR @LastName IS NULL
                     THROW 50001, 'A row is missing required employee fields.', 1;
                 SET @PersonId = NULL;
                 SET @BoundPersonId = NULL;
@@ -191,8 +185,7 @@ BEGIN
                 IF @NationalId IS NOT NULL
                     SELECT @PersonId = PersonId FROM hr.Person WITH (UPDLOCK, HOLDLOCK) WHERE NationalId = @NationalId;
                 SELECT @BoundPersonId = e.PersonId FROM hr.Employment e WITH (UPDLOCK, HOLDLOCK)
-                    JOIN hr.Company c ON c.CompanyId = e.CompanyId
-                    WHERE c.Code = @CompanyCode AND e.EmployeeCode = @EmployeeCode AND e.DateEngaged = @DateEngaged;
+                    WHERE e.EmployeeCode = @EmployeeCode AND e.DateEngaged = @DateEngaged;
                 IF @PersonId IS NOT NULL AND @BoundPersonId IS NOT NULL AND @PersonId <> @BoundPersonId
                     THROW 50001, 'An engagement key belongs to another person; HR must review it.', 1;
                 SET @PersonId = COALESCE(@PersonId, @BoundPersonId);
@@ -222,25 +215,13 @@ BEGIN
                     WHERE PersonId = @PersonId;
                 END;
             END;
-            SET @CompanyId = NULL;
-            IF @CompanyCode IS NOT NULL
-            BEGIN
-                SELECT @CompanyId = CompanyId FROM hr.Company WITH (UPDLOCK, HOLDLOCK) WHERE Code = @CompanyCode;
-                IF @CompanyId IS NULL
-                BEGIN
-                    INSERT hr.Company (Code, Name) VALUES (@CompanyCode, COALESCE(@CompanyName, @CompanyCode));
-                    SET @CompanyId = SCOPE_IDENTITY();
-                END
-                ELSE IF @IsHistorical = 0 AND @CompanyName IS NOT NULL
-                    UPDATE hr.Company SET Name = @CompanyName WHERE CompanyId = @CompanyId AND Name <> @CompanyName;
-            END;
             SET @DepartmentId = NULL;
             IF @DepartmentCode IS NOT NULL
             BEGIN
-                SELECT @DepartmentId = DepartmentId FROM hr.Department WITH (UPDLOCK, HOLDLOCK) WHERE Code = @DepartmentCode AND CompanyId = @CompanyId;
+                SELECT @DepartmentId = DepartmentId FROM hr.Department WITH (UPDLOCK, HOLDLOCK) WHERE Code = @DepartmentCode;
                 IF @DepartmentId IS NULL
                 BEGIN
-                    INSERT hr.Department (CompanyId, Code, Name) VALUES (@CompanyId, @DepartmentCode, COALESCE(@DepartmentName, @DepartmentCode));
+                    INSERT hr.Department (Code, Name) VALUES (@DepartmentCode, COALESCE(@DepartmentName, @DepartmentCode));
                     SET @DepartmentId = SCOPE_IDENTITY();
                 END
                 ELSE IF @IsHistorical = 0 AND @DepartmentName IS NOT NULL
@@ -249,10 +230,10 @@ BEGIN
             SET @CostCentreId = NULL;
             IF @CostCentreCode IS NOT NULL
             BEGIN
-                SELECT @CostCentreId = CostCentreId FROM hr.CostCentre WITH (UPDLOCK, HOLDLOCK) WHERE Code = @CostCentreCode AND CompanyId = @CompanyId;
+                SELECT @CostCentreId = CostCentreId FROM hr.CostCentre WITH (UPDLOCK, HOLDLOCK) WHERE Code = @CostCentreCode;
                 IF @CostCentreId IS NULL
                 BEGIN
-                    INSERT hr.CostCentre (CompanyId, Code, Name) VALUES (@CompanyId, @CostCentreCode, COALESCE(@CostCentreName, @CostCentreCode));
+                    INSERT hr.CostCentre (Code, Name) VALUES (@CostCentreCode, COALESCE(@CostCentreName, @CostCentreCode));
                     SET @CostCentreId = SCOPE_IDENTITY();
                 END
                 ELSE IF @IsHistorical = 0 AND @CostCentreName IS NOT NULL
@@ -261,10 +242,10 @@ BEGIN
             SET @JobTitleId = NULL;
             IF @JobTitleCode IS NOT NULL
             BEGIN
-                SELECT @JobTitleId = JobTitleId FROM hr.JobTitle WITH (UPDLOCK, HOLDLOCK) WHERE Code = @JobTitleCode AND CompanyId = @CompanyId;
+                SELECT @JobTitleId = JobTitleId FROM hr.JobTitle WITH (UPDLOCK, HOLDLOCK) WHERE Code = @JobTitleCode;
                 IF @JobTitleId IS NULL
                 BEGIN
-                    INSERT hr.JobTitle (CompanyId, Code, Name) VALUES (@CompanyId, @JobTitleCode, COALESCE(@JobTitleName, @JobTitleCode));
+                    INSERT hr.JobTitle (Code, Name) VALUES (@JobTitleCode, COALESCE(@JobTitleName, @JobTitleCode));
                     SET @JobTitleId = SCOPE_IDENTITY();
                 END
                 ELSE IF @IsHistorical = 0 AND @JobTitleName IS NOT NULL
@@ -273,10 +254,10 @@ BEGIN
             SET @PositionId = NULL;
             IF @PositionCode IS NOT NULL
             BEGIN
-                SELECT @PositionId = PositionId FROM hr.Position WITH (UPDLOCK, HOLDLOCK) WHERE Code = @PositionCode AND CompanyId = @CompanyId;
+                SELECT @PositionId = PositionId FROM hr.Position WITH (UPDLOCK, HOLDLOCK) WHERE Code = @PositionCode;
                 IF @PositionId IS NULL
                 BEGIN
-                    INSERT hr.Position (CompanyId, Code, Name) VALUES (@CompanyId, @PositionCode, COALESCE(@PositionName, @PositionCode));
+                    INSERT hr.Position (Code, Name) VALUES (@PositionCode, COALESCE(@PositionName, @PositionCode));
                     SET @PositionId = SCOPE_IDENTITY();
                 END
                 ELSE IF @IsHistorical = 0 AND @PositionName IS NOT NULL
@@ -294,25 +275,13 @@ BEGIN
                 ELSE IF @IsHistorical = 0 AND @EmployeeStatusName IS NOT NULL
                     UPDATE hr.EmployeeStatus SET Name = @EmployeeStatusName WHERE EmployeeStatusId = @EmployeeStatusId AND Name <> @EmployeeStatusName;
             END;
-            SET @EmploymentTypeId = NULL;
-            IF @EmploymentTypeCode IS NOT NULL
-            BEGIN
-                SELECT @EmploymentTypeId = EmploymentTypeId FROM hr.EmploymentType WITH (UPDLOCK, HOLDLOCK) WHERE Code = @EmploymentTypeCode;
-                IF @EmploymentTypeId IS NULL
-                BEGIN
-                    INSERT hr.EmploymentType (Code, Name) VALUES (@EmploymentTypeCode, COALESCE(@EmploymentTypeName, @EmploymentTypeCode));
-                    SET @EmploymentTypeId = SCOPE_IDENTITY();
-                END
-                ELSE IF @IsHistorical = 0 AND @EmploymentTypeName IS NOT NULL
-                    UPDATE hr.EmploymentType SET Name = @EmploymentTypeName WHERE EmploymentTypeId = @EmploymentTypeId AND Name <> @EmploymentTypeName;
-            END;
             SET @CompanyRuleId = NULL;
             IF @CompanyRuleCode IS NOT NULL
             BEGIN
-                SELECT @CompanyRuleId = CompanyRuleId FROM hr.CompanyRule WITH (UPDLOCK, HOLDLOCK) WHERE Code = @CompanyRuleCode AND CompanyId = @CompanyId;
+                SELECT @CompanyRuleId = CompanyRuleId FROM hr.CompanyRule WITH (UPDLOCK, HOLDLOCK) WHERE Code = @CompanyRuleCode;
                 IF @CompanyRuleId IS NULL
                 BEGIN
-                    INSERT hr.CompanyRule (CompanyId, Code, Name) VALUES (@CompanyId, @CompanyRuleCode, COALESCE(@CompanyRuleName, @CompanyRuleCode));
+                    INSERT hr.CompanyRule (Code, Name) VALUES (@CompanyRuleCode, COALESCE(@CompanyRuleName, @CompanyRuleCode));
                     SET @CompanyRuleId = SCOPE_IDENTITY();
                 END
                 ELSE IF @IsHistorical = 0 AND @CompanyRuleName IS NOT NULL
@@ -321,10 +290,10 @@ BEGIN
             SET @RemunerationDefinitionId = NULL;
             IF @RemunerationDefinitionCode IS NOT NULL
             BEGIN
-                SELECT @RemunerationDefinitionId = RemunerationDefinitionId FROM hr.RemunerationDefinition WITH (UPDLOCK, HOLDLOCK) WHERE Code = @RemunerationDefinitionCode AND CompanyId = @CompanyId;
+                SELECT @RemunerationDefinitionId = RemunerationDefinitionId FROM hr.RemunerationDefinition WITH (UPDLOCK, HOLDLOCK) WHERE Code = @RemunerationDefinitionCode;
                 IF @RemunerationDefinitionId IS NULL
                 BEGIN
-                    INSERT hr.RemunerationDefinition (CompanyId, Code, Name) VALUES (@CompanyId, @RemunerationDefinitionCode, COALESCE(@RemunerationDefinitionName, @RemunerationDefinitionCode));
+                    INSERT hr.RemunerationDefinition (Code, Name) VALUES (@RemunerationDefinitionCode, COALESCE(@RemunerationDefinitionName, @RemunerationDefinitionCode));
                     SET @RemunerationDefinitionId = SCOPE_IDENTITY();
                 END
                 ELSE IF @IsHistorical = 0 AND @RemunerationDefinitionName IS NOT NULL
@@ -344,18 +313,18 @@ BEGIN
             END;
             SET @EmploymentId = NULL;
             SELECT @EmploymentId = EmploymentId FROM hr.Employment WITH (UPDLOCK, HOLDLOCK)
-            WHERE CompanyId = @CompanyId AND EmployeeCode = @EmployeeCode AND DateEngaged = @DateEngaged;
+            WHERE EmployeeCode = @EmployeeCode AND DateEngaged = @DateEngaged;
             IF @EmploymentId IS NOT NULL AND EXISTS (SELECT 1 FROM hr.Employment WHERE EmploymentId = @EmploymentId AND PersonId <> @PersonId)
                 THROW 50001, 'An engagement key belongs to another person; HR must review it.', 1;
             IF @EmploymentId IS NULL
             BEGIN
                 IF @IsHistorical = 1 THROW 50001, 'Historical snapshots can only link existing engagements.', 1;
-                IF EXISTS (SELECT 1 FROM hr.Employment WHERE CompanyId = @CompanyId AND EmployeeCode = @EmployeeCode AND PersonId = @PersonId)
+                IF EXISTS (SELECT 1 FROM hr.Employment WHERE EmployeeCode = @EmployeeCode AND PersonId = @PersonId)
                     THROW 50001, 'An existing employee code has a different engagement date; do not create a duplicate engagement.', 1;
-                IF EXISTS (SELECT 1 FROM hr.Employment WHERE CompanyId = @CompanyId AND EmployeeCode = @EmployeeCode AND (TerminationDate IS NULL OR TerminationDate >= @DateEngaged))
+                IF EXISTS (SELECT 1 FROM hr.Employment WHERE EmployeeCode = @EmployeeCode AND (TerminationDate IS NULL OR TerminationDate >= @DateEngaged))
                     THROW 50001, 'A recycled employee code overlaps an existing engagement; HR must review it.', 1;
-                INSERT hr.Employment (PersonId, CompanyId, EmployeeCode, DateEngaged, TerminationDate, PlannedEndDate, TerminationReasonId, SourceEntityCode, CreatedBatchId)
-                VALUES (@PersonId, @CompanyId, @EmployeeCode, @DateEngaged, @TerminationDate, @PlannedEndDate, @TerminationReasonId, @SourceEntityCode, @ImportBatchId);
+                INSERT hr.Employment (PersonId, EmployeeCode, DateEngaged, TerminationDate, PlannedEndDate, TerminationReasonId, SourceEntityCode, CreatedBatchId)
+                VALUES (@PersonId, @EmployeeCode, @DateEngaged, @TerminationDate, @PlannedEndDate, @TerminationReasonId, @SourceEntityCode, @ImportBatchId);
                 SET @EmploymentId = SCOPE_IDENTITY();
             END;
             IF @IsHistorical = 0 AND EXISTS (SELECT 1 FROM hr.EmployeeSnapshot WHERE EmploymentId = @EmploymentId AND SnapshotDate > @AsOfDate)
@@ -366,8 +335,8 @@ BEGIN
             IF @IsHistorical = 0
             UPDATE hr.Employment SET TerminationDate = @TerminationDate, PlannedEndDate = @PlannedEndDate, TerminationReasonId = @TerminationReasonId,
                 SourceEntityCode = COALESCE(@SourceEntityCode, SourceEntityCode) WHERE EmploymentId = @EmploymentId;
-            INSERT hr.EmployeeSnapshot (EmploymentId, SnapshotDate, DepartmentId, CostCentreId, JobTitleId, PositionId, EmploymentTypeId, EmployeeStatusId, CompanyRuleId, RemunerationDefinitionId, SourceReportsToCode, GenderCode, RacialGroupCode, Disability, TerminationDate, PlannedEndDate, TerminationReasonId, SourceBatchId)
-            VALUES (@EmploymentId, @AsOfDate, @DepartmentId, @CostCentreId, @JobTitleId, @PositionId, @EmploymentTypeId, @EmployeeStatusId, @CompanyRuleId, @RemunerationDefinitionId, @SourceReportsToCode, @GenderCode, @RacialGroupCode, @Disability, @TerminationDate, @PlannedEndDate, @TerminationReasonId, @ImportBatchId);
+            INSERT hr.EmployeeSnapshot (EmploymentId, SnapshotDate, DepartmentId, CostCentreId, JobTitleId, PositionId, EmployeeStatusId, CompanyRuleId, RemunerationDefinitionId, SourceReportsToCode, GenderCode, RacialGroupCode, Disability, TerminationDate, PlannedEndDate, TerminationReasonId, SourceBatchId)
+            VALUES (@EmploymentId, @AsOfDate, @DepartmentId, @CostCentreId, @JobTitleId, @PositionId, @EmployeeStatusId, @CompanyRuleId, @RemunerationDefinitionId, @SourceReportsToCode, @GenderCode, @RacialGroupCode, @Disability, @TerminationDate, @PlannedEndDate, @TerminationReasonId, @ImportBatchId);
             UPDATE hr.EmployeeImportRow SET ResolvedEmploymentId = @EmploymentId, ValidationStatus = 'Published' WHERE StagingRowId = @RowId;
             FETCH NEXT FROM rows_cursor INTO @RowId, @Json, @SourceRowNumber;
         END;
@@ -391,7 +360,7 @@ BEGIN
         -- Validate the final intervals too: clearing an old termination must not reactivate a recycled code.
         IF EXISTS (
             SELECT 1 FROM hr.Employment a JOIN hr.Employment b
-              ON a.CompanyId = b.CompanyId AND a.EmployeeCode = b.EmployeeCode AND a.EmploymentId < b.EmploymentId
+              ON a.EmployeeCode = b.EmployeeCode AND a.EmploymentId < b.EmploymentId
             WHERE (a.TerminationDate IS NULL OR a.TerminationDate >= b.DateEngaged)
               AND (b.TerminationDate IS NULL OR b.TerminationDate >= a.DateEngaged)
               AND EXISTS (SELECT 1 FROM hr.EmployeeImportRow r WHERE r.ImportBatchId = @ImportBatchId
@@ -401,7 +370,7 @@ BEGIN
         UPDATE s SET ManagerEmploymentId = m.ManagerId
         FROM hr.EmployeeSnapshot s JOIN hr.Employment e ON e.EmploymentId = s.EmploymentId
         CROSS APPLY (SELECT MIN(me.EmploymentId) ManagerId, COUNT(*) Matches FROM hr.Employment me
-            WHERE me.CompanyId = e.CompanyId AND me.EmployeeCode = s.SourceReportsToCode
+            WHERE me.EmployeeCode = s.SourceReportsToCode
               AND me.DateEngaged <= s.SnapshotDate AND (me.TerminationDate IS NULL OR me.TerminationDate >= s.SnapshotDate)
               AND me.EmploymentId <> s.EmploymentId) m
         WHERE s.SourceBatchId = @ImportBatchId AND m.Matches = 1;

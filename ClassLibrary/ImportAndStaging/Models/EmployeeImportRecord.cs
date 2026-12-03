@@ -10,8 +10,6 @@ public sealed class EmployeeImportRecord
     public string? LastName { get; set; }
     public string? DisplayName { get; set; }
     public string? SourceEntityCode { get; set; }
-    public string? CompanyCode { get; set; }
-    public string? CompanyName { get; set; }
     public string? DepartmentCode { get; set; }
     public string? DepartmentName { get; set; }
     public string? CostCentreCode { get; set; }
@@ -22,8 +20,6 @@ public sealed class EmployeeImportRecord
     public string? PositionName { get; set; }
     public string? EmployeeStatusCode { get; set; }
     public string? EmployeeStatusName { get; set; }
-    public string? EmploymentTypeCode { get; set; }
-    public string? EmploymentTypeName { get; set; }
     public string? CompanyRuleCode { get; set; }
     public string? CompanyRuleName { get; set; }
     public string? RemunerationDefinitionCode { get; set; }

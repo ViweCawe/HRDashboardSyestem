@@ -9,7 +9,7 @@ namespace ClassLibrary.ImportAndStaging.Services;
 public sealed class EmployeeCsvReader
 {
     public const int MaxRows = 20000;
-    private static readonly string[] RequiredHeaders = ["Employee Code", "First Name", "Last Name", "Date Engaged", "Company", "Employee Status"];
+    private static readonly string[] RequiredHeaders = ["Employee Code", "First Name", "Last Name", "Date Engaged", "Employee Status"];
 
     public EmployeeImportPreview Read(string contents, DateTime asOfDate, string delimiter = ",", bool isHistorical = false)
     {
@@ -70,18 +70,27 @@ public sealed class EmployeeCsvReader
                 Disability = Get("Disability")
             };
             void Pair(string header, Action<string?, string?> set) { var p = Split(Get(header)); set(p.Code, p.Name); }
-            Pair("Company", (c,n) => { record.CompanyCode=c; record.CompanyName=n; });
             Pair("COST_CENTRE - Cost Centre", (c,n) => { record.CostCentreCode=c; record.CostCentreName=n; });
             Pair("DEPARTMENT - Department", (c,n) => { record.DepartmentCode=c; record.DepartmentName=n; });
             Pair("Job Title", (c,n) => { record.JobTitleCode=c; record.JobTitleName=n; });
             Pair("Primary Position", (c,n) => { record.PositionCode=c; record.PositionName=n; });
             Pair("Employee Status", (c,n) => { record.EmployeeStatusCode=c; record.EmployeeStatusName=n; });
-            Pair("Employment Type", (c,n) => { record.EmploymentTypeCode=c; record.EmploymentTypeName=n; });
-            Pair("Company Rule", (c,n) => { record.CompanyRuleCode=c; record.CompanyRuleName=n; });
+            var rule = Split(Get("Company Rule") ?? Get("Employment Type"));
+            record.CompanyRuleCode = rule.Code; record.CompanyRuleName = rule.Name;
             Pair("Remuneration Definition Header", (c,n) => { record.RemunerationDefinitionCode=c; record.RemunerationDefinitionName=n; });
             Pair("Termination Reason", (c,n) => { record.TerminationReasonCode=c; record.TerminationReasonName=n; });
-            foreach (var (field, value) in new[] { ("Employee Code", record.EmployeeCode), ("First Name", record.FirstName), ("Last Name", record.LastName), ("Company", record.CompanyCode), ("Employee Status", record.EmployeeStatusCode) })
+            foreach (var (field, value) in new[] { ("Employee Code", record.EmployeeCode), ("First Name", record.FirstName), ("Last Name", record.LastName), ("Employee Status", record.EmployeeStatusCode) })
                 if (value is null && !(isHistorical && (field is "First Name" or "Last Name"))) Issue(field, "Required", "A required value is missing.");
+            if (record.EmployeeStatusCode is not null)
+            {
+                var code = record.EmployeeStatusCode.ToUpperInvariant();
+                var name = record.EmployeeStatusName?.ToUpperInvariant();
+                if (code is "A" or "N" || name is "ACTIVE" or "NEW")
+                { record.EmployeeStatusCode = "A"; record.EmployeeStatusName = "Active"; }
+                else if (code == "T" || name == "TERMINATED")
+                { record.EmployeeStatusCode = "T"; record.EmployeeStatusName = "Terminated"; }
+                else Issue("Employee Status", "UnknownStatus", "Use Active, New (reported as Active), or Terminated; ask HR to map other source statuses.");
+            }
             if (Get("Date Engaged") is null) Issue("Date Engaged", "Required", "An engagement date is required.");
             if (!isHistorical && record.NationalId is null && record.PassportNumber is null && !HasIdentityExemption(record))
                 Issue("ID Number", "MissingIdentity", "Supply an ID number or an HR-validated passport number; names alone cannot match a person.");
@@ -98,7 +107,7 @@ public sealed class EmployeeCsvReader
                 record.PlannedEndDate = record.TerminationDate;
                 record.TerminationDate = null;
             }
-            var key = $"{record.CompanyCode}|{record.EmployeeCode}|{record.DateEngaged:yyyy-MM-dd}";
+            var key = $"{record.EmployeeCode}|{record.DateEngaged:yyyy-MM-dd}";
             if (!engagementKeys.Add(key)) Issue("Employee Code", "DuplicateEngagement", "This engagement appears more than once in the file.");
             ValidateLengths(record, (field, max) => Issue(field, "TooLong", $"The value exceeds {max} characters."));
             rows.Add(new(line, JsonSerializer.Serialize(raw), JsonSerializer.Serialize(record), before == issues.Count ? "Valid" : "Invalid"));
@@ -133,8 +142,6 @@ public sealed class EmployeeCsvReader
         if (r.LastName?.Length > 100) issue(nameof(r.LastName), 100);
         if (r.DisplayName?.Length > 200) issue(nameof(r.DisplayName), 200);
         if (r.SourceEntityCode?.Length > 50) issue(nameof(r.SourceEntityCode), 50);
-        if (r.CompanyCode?.Length > 30) issue(nameof(r.CompanyCode), 30);
-        if (r.CompanyName?.Length > 200) issue(nameof(r.CompanyName), 200);
         if (r.DepartmentCode?.Length > 30) issue(nameof(r.DepartmentCode), 30);
         if (r.DepartmentName?.Length > 200) issue(nameof(r.DepartmentName), 200);
         if (r.CostCentreCode?.Length > 30) issue(nameof(r.CostCentreCode), 30);
@@ -145,8 +152,6 @@ public sealed class EmployeeCsvReader
         if (r.PositionName?.Length > 200) issue(nameof(r.PositionName), 200);
         if (r.EmployeeStatusCode?.Length > 30) issue(nameof(r.EmployeeStatusCode), 30);
         if (r.EmployeeStatusName?.Length > 200) issue(nameof(r.EmployeeStatusName), 200);
-        if (r.EmploymentTypeCode?.Length > 30) issue(nameof(r.EmploymentTypeCode), 30);
-        if (r.EmploymentTypeName?.Length > 200) issue(nameof(r.EmploymentTypeName), 200);
         if (r.CompanyRuleCode?.Length > 30) issue(nameof(r.CompanyRuleCode), 30);
         if (r.CompanyRuleName?.Length > 200) issue(nameof(r.CompanyRuleName), 200);
         if (r.RemunerationDefinitionCode?.Length > 50) issue(nameof(r.RemunerationDefinitionCode), 50);

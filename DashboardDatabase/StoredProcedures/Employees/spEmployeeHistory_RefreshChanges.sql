@@ -28,7 +28,6 @@ BEGIN
         ('CostCentreId', CONVERT(nvarchar(500), p.CostCentreId), CONVERT(nvarchar(500), n.CostCentreId)),
         ('JobTitleId', CONVERT(nvarchar(500), p.JobTitleId), CONVERT(nvarchar(500), n.JobTitleId)),
         ('PositionId', CONVERT(nvarchar(500), p.PositionId), CONVERT(nvarchar(500), n.PositionId)),
-        ('EmploymentTypeId', CONVERT(nvarchar(500), p.EmploymentTypeId), CONVERT(nvarchar(500), n.EmploymentTypeId)),
         ('EmployeeStatusId', CONVERT(nvarchar(500), p.EmployeeStatusId), CONVERT(nvarchar(500), n.EmployeeStatusId)),
         ('CompanyRuleId', CONVERT(nvarchar(500), p.CompanyRuleId), CONVERT(nvarchar(500), n.CompanyRuleId)),
         ('RemunerationDefinitionId', CONVERT(nvarchar(500), p.RemunerationDefinitionId), CONVERT(nvarchar(500), n.RemunerationDefinitionId)),

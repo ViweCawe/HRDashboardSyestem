@@ -40,7 +40,8 @@ public sealed class HrErrorReporterTests
         Assert.Contains("HR-CONNECTION-CONFIG", message);
         Assert.DoesNotContain("private-credential", message);
         Assert.DoesNotContain("private-person", message);
-        Assert.Equal(showLocalSetup, message.Contains("bash scripts/setup-hr-database.sh"));
+        Assert.DoesNotContain("run bash scripts/setup-hr-database.sh", message);
+        Assert.Equal(showLocalSetup, message.Contains("docs/single-company-upgrade.md"));
         var reference = message.Split("Reference: ")[1].TrimEnd('.');
         Assert.Matches("^[a-f0-9]{12}$", reference);
         Assert.Contains(reference, logger.Message);

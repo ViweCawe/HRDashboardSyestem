@@ -36,7 +36,7 @@ public sealed class HrErrorReporter(ILogger<HrErrorReporter> logger, IHostEnviro
 
         var setupHint = environment.IsDevelopment()
             && (exception is HrConnectionConfigurationException || sqlNumber is 2812 or 208 or 207 or 4060 or 4064 or 201 or 8144 or 8145 or 8146)
-            ? " Local setup: stop the app, run bash scripts/setup-hr-database.sh from the repository root, then restart it."
+            ? " Development setup: keep the intended HrConnection target and follow docs/single-company-upgrade.md before restarting."
             : string.Empty;
         return $"{operation}: {explanation}{setupHint} Error code: {code}. Reference: {reference}.";
     }

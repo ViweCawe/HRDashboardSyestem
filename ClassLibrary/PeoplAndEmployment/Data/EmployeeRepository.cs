@@ -17,7 +17,7 @@ public sealed class EmployeeRepository(ISqlConnectionFactory connections) : IEmp
         {
             AsOfDate = query.AsOfDate.Date, CompareDate = query.CompareDate.Date,
             Search = string.IsNullOrWhiteSpace(query.Search) ? null : query.Search.Trim(),
-            query.CompanyId, query.StatusId, query.CompanyRuleId, query.CostCentreId, query.DepartmentId,
+            query.StatusId, query.CompanyRuleId, query.CostCentreId, query.DepartmentId,
             query.RemunerationDefinitionId, query.WorkPatternId, query.Offset, query.PageSize
         }, commandType: CommandType.StoredProcedure, cancellationToken: cancellationToken));
         return new((await result.ReadAsync<EmployeeListItem>()).AsList(),
@@ -25,11 +25,11 @@ public sealed class EmployeeRepository(ISqlConnectionFactory connections) : IEmp
             (await result.ReadAsync<EmployeeWorkforceBreakdown>()).AsList(),
             (await result.ReadAsync<EmployeeFilterOption>()).AsList());
     }
-    public async Task<IReadOnlyList<EmployeeMonthlyCount>> GetMonthlyCountsAsync(DateTime month, string? companyCode = null, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<EmployeeMonthlyCount>> GetMonthlyCountsAsync(DateTime month, DateTime? historyFromDate = null, CancellationToken cancellationToken = default)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
         return (await connection.QueryAsync<EmployeeMonthlyCount>(new CommandDefinition(
-            "hr.spEmployee_MonthlyCounts", new { Month = new DateTime(month.Year, month.Month, 1), CompanyCode = companyCode },
+            "hr.spEmployee_MonthlyCounts", new { Month = new DateTime(month.Year, month.Month, 1), HistoryFromDate = historyFromDate?.Date },
             commandType: CommandType.StoredProcedure, cancellationToken: cancellationToken))).AsList();
     }
     public async Task<IReadOnlyList<EmployeeListItem>> GetAsync(DateTime asOfDate, string? search = null, int offset = 0, int pageSize = 50, CancellationToken cancellationToken = default)
@@ -44,11 +44,11 @@ public sealed class EmployeeRepository(ISqlConnectionFactory connections) : IEmp
         return rows.AsList();
     }
 
-    public async Task<EmployeeOverview?> GetOverviewAsync(long employmentId, CancellationToken cancellationToken = default)
+    public async Task<EmployeeOverview?> GetOverviewAsync(long employmentId, DateTime? historyFromDate = null, CancellationToken cancellationToken = default)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);
         using var result = await connection.QueryMultipleAsync(new CommandDefinition(
-            "hr.spEmployee_Overview", new { EmploymentId = employmentId },
+            "hr.spEmployee_Overview", new { EmploymentId = employmentId, HistoryFromDate = historyFromDate?.Date },
             commandType: CommandType.StoredProcedure, cancellationToken: cancellationToken));
         var employee = await result.ReadSingleOrDefaultAsync<EmployeeListItem>();
         var engagements = (await result.ReadAsync<EmployeeListItem>()).AsList();

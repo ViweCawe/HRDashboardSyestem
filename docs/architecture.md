@@ -36,7 +36,7 @@ Implement small end-to-end slices. Keep changes on feature branches and inspect 
 3. Confirm permanent/contract/learnership mappings and add maintained reference mappings rather than guessing from company-rule text.
 4. Implement hours import after confirming H.MM/decimal formatting and whether each category represents worked hours or paid premiums.
 5. Implement leave-balance import after confirming units and the period/YTD/cycle meaning of Taken.
-6. Workforce filters, comparisons and category charts are implemented; validate the actual source labels and complete company populations with HR. See workforce-reporting.md.
+6. Workforce filters, comparisons and category charts are implemented; validate the actual source labels and complete employee populations with HR. See workforce-reporting.md.
 7. Add the remaining profile/ER modules separately.
 
 ## SQL project visibility in Visual Studio
@@ -72,7 +72,7 @@ The snapshot as-of date has no default and must be chosen explicitly.
 
 Historical mode is persisted on ImportBatch and may be changed only before
 publication. The reader permits missing identities/names; SQL binds an existing
-engagement by company, employee code and engagement date and checks any comparable
+engagement by employee code and engagement date and checks any comparable
 identifiers supplied. It never creates a person/engagement or updates the current
 person, latest employment end details or existing lookup labels. Snapshot fields
 missing from the source remain null. Same-date replacement is still blocked.
@@ -98,7 +98,7 @@ produce an unconfirmed detected change, never a fabricated confirmed transfer.
 ## Workforce reporting and removal
 
 The employee page calls `spEmployee_Workforce` through the feature repository.
-`EmployeeWorkforceAt` centralizes per-company monthly source selection for this
+`EmployeeWorkforceAt` centralizes single-company monthly source selection for this
 report and the home monthly comparison. Filters/totals/breakdowns use both dated
 populations before paging. Source Company Rule and remuneration remain visible.
 
@@ -107,3 +107,14 @@ restoration; the event handler rechecks authorization. SQL marks the batch Delet
 and refreshes unconfirmed comparisons transactionally. Confirmed movement evidence
 is protected. Published source selection excludes deleted batches; physical source
 records and identities remain retained. See [workforce-reporting.md](workforce-reporting.md).
+
+## Single-company employee model
+
+Company Rule is the only employee-type dimension; there is no separate Company or
+EmploymentType table/FK/filter. Company in a source file is optional raw metadata.
+A legacy Employment Type heading is accepted only as a Company Rule alias when
+Company Rule is absent. Canonical statuses are A / Active and T / Terminated; Sage
+New maps to Active while raw source evidence remains intact. Unknown statuses need
+HR mapping. Reporting defaults to the July-start financial year; older data is
+retained and explicitly selectable. See [upgrade instructions](single-company-upgrade.md)
+before deploying this schema over the legacy database.

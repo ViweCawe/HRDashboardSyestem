@@ -31,7 +31,7 @@ if args and args[0]=='build' and 'tests/DatabaseValidation/DatabaseValidation.sq
  p=Path('tests/DatabaseValidation/bin/Debug/DatabaseValidation.dacpac');p.parent.mkdir(parents=True,exist_ok=True);p.touch()
 if args[:4]==['tool','run','sqlpackage','--']:
  if os.getenv('MSYS_NO_PATHCONV')!='1' or os.getenv('MSYS2_ARG_CONV_EXCL')!='*': sys.exit(90)
- if '/Action:Publish' in args and any('HrDashboardTests_Local' in a for a in args) and os.getenv('HR_MOCK_FAIL_TEST_PUBLISH')=='1': sys.exit(45)
+ if '/Action:Publish' in args and any('HrDashboardTests_SingleCompany' in a for a in args) and os.getenv('HR_MOCK_FAIL_TEST_PUBLISH')=='1': sys.exit(45)
 if args and args[0]=='run' and os.getenv('HR_MOCK_FAIL_CHECKS')=='1': sys.exit(42)
 sys.exit(0)
 '''
@@ -63,11 +63,12 @@ class DatabaseSetupTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         publish = [c for c in calls if '/Action:Publish' in c['args']]
         self.assertEqual(len(publish), 2)
-        self.assertTrue(any('Database=HrDashboardTests_Local' in a for a in publish[0]['args']))
+        self.assertTrue(any('Database=HrDashboardTests_SingleCompany' in a for a in publish[0]['args']))
         self.assertTrue(any('Database=HrDashboardDev;' in a for a in publish[1]['args']))
         for call in publish:
             self.assertIn('/p:BlockOnPossibleDataLoss=True', call['args'])
             self.assertIn('/p:DropObjectsNotInSource=False', call['args'])
+            self.assertIn('/p:DropExtendedPropertiesNotInSource=False', call['args'])
             self.assertTrue(any(r'Server=(localdb)\HRDashboard2025;' in a for a in call['args']))
         configure = [c for c in calls if c['args'][:2] == ['user-secrets', 'set']]
         self.assertEqual(len(configure), 0)
@@ -75,7 +76,7 @@ class DatabaseSetupTests(unittest.TestCase):
         self.assertNotIn('MSSQLLocalDB', json.dumps(calls))
         run_check = next(c for c in calls if c['args'] and c['args'][0] == 'run')
         self.assertIn(r'Server=(localdb)\HRDashboard2025;', run_check['testConnection'])
-        self.assertIn('Database=HrDashboardTests_Local;', run_check['testConnection'])
+        self.assertIn('Database=HrDashboardTests_SingleCompany;', run_check['testConnection'])
 
     def test_connection_configuration_requires_explicit_opt_in(self):
         result, calls = self.run_setup(arguments=['--configure-connection'])
@@ -91,7 +92,7 @@ class DatabaseSetupTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         publish = [c for c in calls if '/Action:Publish' in c['args']]
         self.assertEqual(len(publish), 1)
-        self.assertTrue(any('Database=HrDashboardTests_Local;' in a for a in publish[0]['args']))
+        self.assertTrue(any('Database=HrDashboardTests_SingleCompany;' in a for a in publish[0]['args']))
         self.assertFalse(any('Database=HrDashboardDev;' in a for c in calls for a in c['args']))
         self.assertFalse(any(c['args'][:2] == ['user-secrets', 'set'] for c in calls))
         self.assertIn('Checks only', result.stdout)

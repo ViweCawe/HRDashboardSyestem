@@ -21,7 +21,7 @@
         @if (counts.Count == 2 && counts[0].ActivePeople is int previous && counts[1].ActivePeople is int current)
         { <div class="hr-panel-body"><strong>Change: @((current - previous).ToString("+0;-0;0")) active people</strong></div> }
     }
-    <div class="hr-panel-body"><p class="hr-muted hr-small mb-0">Counts use each company’s latest imported snapshot within each month. The date shown is the latest source date across those companies. Upload complete employee lists for comparable totals. Missing months are unavailable, rather than zero. Planned end dates do not change the Sage status.</p></div>
+    <div class="hr-panel-body"><p class="hr-muted hr-small mb-0">Counts use the latest employee snapshot within each month. The default financial year starts in July; selecting an older month uses its financial year. Older source history is retained. Upload complete employee lists for comparable totals. Missing months are unavailable, rather than zero. Planned end dates do not change the Sage status.</p></div>
 </section>
 
 @code {
@@ -40,7 +40,7 @@
             || selected < new DateTime(1, 2, 1))
         { counts = []; error = "Select a valid reporting month."; return; }
         busy = true;
-        try { counts = await Employees.GetMonthlyCountsAsync(selected); }
+        try { counts = await Employees.GetMonthlyCountsAsync(selected, FinancialYear.Start(selected)); }
         catch (Exception ex) when (ex is System.Data.Common.DbException or InvalidOperationException)
         { counts = []; error = Errors.Report(ex, "Load monthly employee snapshots"); }
         finally { busy = false; }

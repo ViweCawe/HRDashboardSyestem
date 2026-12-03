@@ -6,6 +6,10 @@
 - PersonId identifies a person; EmploymentId identifies an engagement. Re-employment gets a new EmployeeCode. Employee codes may also be recycled for a different person and are never person primary keys.
 - HR validates passports. Accept supplied passport text without issuing-country or document-format validation; preserve case, leading zeros and punctuation. Country is optional metadata and N/A remains an unused-field marker. Ambiguous person bindings must not silently merge people.
 - Never match people by names alone, fabricate change dates, infer promotion from job-title change, or discard changed existing rows as duplicates.
+- This is a single-company system. Company Rule is the only employee type; do not add Company or EmploymentType tables/FKs/filters. Company in an export is optional raw metadata.
+- Classify Sage New as A / Active; canonical statuses are Active and Terminated only. Preserve raw source text and flag unmapped statuses for HR review.
+- Default reporting/history to the July-start financial year, retaining older snapshots and explicit earlier date/year selection. Historical files without IDs/DOB bind existing EmployeeCode + DateEngaged only; never blank master DOB.
+- Keep the working HrConnection target; setup --checks-only uses a separate disposable DB. Legacy schema changes require the reviewed migration before SQL project publication (docs/single-company-upgrade.md).
 - Keep source snapshots, raw staging data, validation issues and batch lineage. An exact file/date reimport must not duplicate data.
 - Do not infer employment type, hours format, leave units or Taken basis without the agreed source mapping.
 - Authorise HR pages by the existing policies. Never commit actual HR records, IDs, credentials or exports.

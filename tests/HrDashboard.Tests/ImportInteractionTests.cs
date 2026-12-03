@@ -192,7 +192,6 @@ public sealed class ImportInteractionTests : BunitContext
         page.Find("#filter-Department").Change("5");
         page.Find("#filter-Remuneration").Change("6");
         page.Find("#filter-WorkPattern").Change("1");
-        page.Find("#filter-Company").Change("1");
         page.WaitForAssertion(() => {
             Assert.Equal(2, fixture.LastWorkforceQuery!.StatusId);
             Assert.Equal(3, fixture.LastWorkforceQuery.CompanyRuleId);
@@ -200,7 +199,6 @@ public sealed class ImportInteractionTests : BunitContext
             Assert.Equal(5, fixture.LastWorkforceQuery.DepartmentId);
             Assert.Equal(6, fixture.LastWorkforceQuery.RemunerationDefinitionId);
             Assert.Equal(1, fixture.LastWorkforceQuery.WorkPatternId);
-            Assert.Equal(1, fixture.LastWorkforceQuery.CompanyId);
             Assert.Equal(0, fixture.LastWorkforceQuery.Offset);
         });
         Assert.Contains("MP - Monthly Permanent", page.Markup);
@@ -357,6 +355,31 @@ public sealed class ImportInteractionTests : BunitContext
         { ReadAttempts++; throw new InvalidOperationException("Selection must not read file contents."); }
     }
 
+    [Fact]
+    public void WorkforceDefaultsToJulyFinancialYearAndRetainsOlderComparisons()
+    {
+        var fixture = (HrAccessTests.FixtureEmployeeRepository)Services.GetRequiredService<IEmployeeRepository>();
+        var page = Render<HrDashboard.Components.Pages.Employees.Index>();
+        Assert.Equal(ClassLibrary.Reporting.FinancialYear.Start(DateTime.Today).Year.ToString(), page.Find("#financial-year").GetAttribute("value"));
+        Assert.Empty(page.FindAll("#filter-Company"));
+        page.Find("#financial-year").Change("2025");
+        Assert.Equal(new DateTime(2026, 6, 30), fixture.LastWorkforceQuery!.AsOfDate);
+        page.FindAll("button").Single(b => b.TextContent.Contains("Now vs last December")).Click();
+        Assert.Equal(new DateTime(DateTime.Today.Year - 1, 12, 31), fixture.LastWorkforceQuery.CompareDate);
+    }
+    [Fact]
+    public void EmployeeHistoryDefaultsToJulyAndCanRequestAllRetainedDates()
+    {
+        var fixture = (HrAccessTests.FixtureEmployeeRepository)Services.GetRequiredService<IEmployeeRepository>();
+        var page = Render<HrDashboard.Components.Pages.Employees.Overview>(p => p.Add(x => x.EmploymentId, 101));
+        Assert.Equal(ClassLibrary.Reporting.FinancialYear.Start(DateTime.Today), fixture.LastHistoryFromDate);
+        page.Find("#all-history").Change(true);
+        Assert.Null(fixture.LastHistoryFromDate);
+        Assert.True(page.Find("#history-from").HasAttribute("disabled"));
+        page.Find("#all-history").Change(false);
+        page.Find("#history-from").Change("2025-07-01");
+        Assert.Equal(new DateTime(2025, 7, 1), fixture.LastHistoryFromDate);
+    }
     private static AngleSharp.Dom.IElement ValidateButton(IRenderedComponent<UploadPage> page)
         => page.FindAll("button").Single(b => b.TextContent.Contains("Validate file"));
 

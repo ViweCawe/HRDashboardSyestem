@@ -7,7 +7,7 @@ cd "$hr_repo_root"
 
 # Fixed local-only targets: never accept a production server or database here.
 hr_instance="HRDashboard2025"
-hr_test_database="HrDashboardTests_Local"
+hr_test_database="HrDashboardTests_SingleCompany"
 hr_dev_database="HrDashboardDev"
 hr_dacpac="tests/DatabaseValidation/bin/Debug/DatabaseValidation.dacpac"
 hr_artifacts="artifacts/database"
@@ -75,8 +75,8 @@ mkdir -p "$hr_artifacts"
 hr_publish() {
     local hr_connection="$1"
     local hr_script_name="$2"
-    hr_sqlpackage /Action:Script "/SourceFile:$hr_dacpac" "/TargetConnectionString:$hr_connection" "/OutputPath:$hr_artifacts/$hr_script_name" "/p:BlockOnPossibleDataLoss=True" "/p:DropObjectsNotInSource=False"
-    hr_sqlpackage /Action:Publish "/SourceFile:$hr_dacpac" "/TargetConnectionString:$hr_connection" "/p:BlockOnPossibleDataLoss=True" "/p:DropObjectsNotInSource=False"
+    hr_sqlpackage /Action:Script "/SourceFile:$hr_dacpac" "/TargetConnectionString:$hr_connection" "/OutputPath:$hr_artifacts/$hr_script_name" "/p:BlockOnPossibleDataLoss=True" "/p:DropObjectsNotInSource=False" "/p:DropExtendedPropertiesNotInSource=False"
+    hr_sqlpackage /Action:Publish "/SourceFile:$hr_dacpac" "/TargetConnectionString:$hr_connection" "/p:BlockOnPossibleDataLoss=True" "/p:DropObjectsNotInSource=False" "/p:DropExtendedPropertiesNotInSource=False"
 }
 
 # Only synthetic fixtures are written to the disposable database.
@@ -84,7 +84,7 @@ hr_publish "$hr_test_connection" "test-deployment.sql"
 HR_TEST_CONNECTION="$hr_test_connection" dotnet run --project tests/HrDashboard.DatabaseChecks --no-build
 
 if [[ "$hr_checks_only" == true ]]; then
-    echo "Database behaviour checks passed in HrDashboardTests_Local."
+    echo "Database behaviour checks passed in HrDashboardTests_SingleCompany."
     echo "Checks only: no development database was published and no app connection was changed."
     exit 0
 fi

@@ -1,34 +1,41 @@
-# Opt-in database behaviour checks
+# Opt-in SQL behaviour checks
 
-These checks perform writes and deliberately leave synthetic rows for inspection. They refuse to run unless the database name starts with `HrDashboardTests_`. Use a fresh, isolated SQL Server 2025 / LocalDB database; never point them at HR development data, Identity or production.
+The console writes synthetic fixtures and refuses any database name not beginning
+`HrDashboardTests_`. Never point it at working HR, Identity or production data.
 
-1. Publish DashboardDatabase (or the portable DatabaseValidation build) to a new database such as `HrDashboardTests_Local`.
-2. In **Git Bash**, set the test connection and run:
+From Git Bash, run `bash scripts/setup-hr-database.sh --checks-only`. This builds
+and publishes the current SQL project to the dedicated
+`(localdb)\HRDashboard2025 / HrDashboardTests_SingleCompany` database and executes
+the checks. No development schema or app connection is changed in checks-only mode.
+The earlier HrDashboardTests_Local fixtures are left alone.
 
-   ```bash
-   export HR_TEST_CONNECTION='Server=(localdb)\HRDashboard2025;Database=HrDashboardTests_Local;Trusted_Connection=True;TrustServerCertificate=True'
-   dotnet run --project tests/HrDashboard.DatabaseChecks
-   ```
+Alternatively, publish the current schema to a fresh disposable database, then run:
 
-   For a full SQL Server instance, use its actual server name instead of LocalDB.
-   In PowerShell, set the same value with `$env:HR_TEST_CONNECTION = '...'` instead.
+```bash
+export HR_TEST_CONNECTION='Server=(localdb)\HRDashboard2025;Database=HrDashboardTests_SingleCompany;Trusted_Connection=True;Encrypt=True;TrustServerCertificate=True'
+dotnet run --project tests/HrDashboard.DatabaseChecks
+```
 
-3. Check the PASS output and inspect any failure. Drop this disposable database when finished.
+A successful run must print PASS results and exit zero. Fixtures remain available
+for inspection; remove only the disposable database when finished. If a deliberately
+simulated legacy-schema scenario fails, inspect/recreate only that disposable DB
+before retrying. Do not repurpose it for real records.
 
-Scenarios cover re-employment, recycled codes, import idempotency, rollback on conflicting identities/engagements, baseline and later snapshots, readable history, no inferred promotion, as-of queries, same-date correction rejection, historical-backfill rejection and validation errors blocking publication.
+Scenarios cover person/reappointment/recycled-code binding, atomic rollback,
+file/date idempotency, dated snapshots and friendly history, no inferred promotion,
+confirmed transfers, Company Rule/type changes, New→Active classification,
+full counts beyond pagination, combined filters, missing versus empty/future
+cohorts, July history filtering without deletion, historical missing ID/DOB,
+unknown/conflicting bindings, same-date correction rejection, document-free ESS
+approvers, passport text and ambiguity, retired passport-review upgrades, audited
+import delete/restore and confirmed-evidence protection.
 
-The harness uses the real Dapper repositories and stored procedures. A successful C# or SQL model build does not replace running these checks against a live SQL Server instance.
+The harness also reconstructs synthetic legacy Company/EmploymentType columns,
+executes the actual standalone migration, then applies the new canonical-status
+constraint and actual post-deployment script. It checks retained counts/keys/raw
+source, copied legacy type-only values, canonical statuses, removed duplicate
+tables and repeatability. This does not upgrade the working HR database.
 
-Passport-upgrade scenarios execute the same post-deployment script packaged by
-both SQL projects against synthetic legacy findings. They check automatic release
-of passport-only Review batches, preservation of other errors/source data/published
-snapshots, repeatability and successful explicit publication after the upgrade.
-
-Rejection checks verify the expected rule message as well as SQL error 50001. Historical-query checks require the expected nonempty engagement set; empty results cannot produce a pass. Fixture names and identifiers are unique per run, and rejected corrections are checked for rollback of both personal details and snapshots.
-
-Workforce scenarios cover combined status/company-rule/cost-centre/department/
-remuneration/schedule/search filters, full counts beyond pagination, seasonal/learner
-history, per-company dates, missing months versus empty cohorts/future engagements,
-and unknown source fields. Removal scenarios cover audit, list/report/profile
-exclusion, retained snapshots, duplicate-file behaviour, restoration, invalid batches
-and rollback when confirmed movement evidence would change.
+The tests use real Dapper repositories and stored procedures. Successful C# and SQL
+model builds alone are not live SQL validation. For the actual database deployment,
+follow [the upgrade guide](../../docs/single-company-upgrade.md).

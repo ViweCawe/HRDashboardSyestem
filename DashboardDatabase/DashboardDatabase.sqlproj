@@ -57,6 +57,7 @@
   <ItemGroup>
     <Folder Include="Properties" />
     <Folder Include="Schemas" />
+    <Folder Include="Migrations" />
     <Folder Include="Functions" />
     <Folder Include="Scripts" />
     <Folder Include="StoredProcedures" />
@@ -70,6 +71,7 @@
   </ItemGroup>
   <ItemGroup>
     <PostDeploy Include="Scripts\PostDeployment.sql" />
+    <None Include="Migrations\001_SingleCompany.sql" />
     <Build Include="Schemas\hr.sql" />
     <Build Include="Functions\EmployeeWorkforceAt.sql" />
     <Build Include="StoredProcedures\Employees\spEmployee_Workforce.sql" />
@@ -99,12 +101,10 @@
     <Build Include="Tables\PeoplAndEmployment\Employment.sql" />
     <Build Include="Tables\PeoplAndEmployment\EmploymentChange.sql" />
     <Build Include="Tables\PeoplAndEmployment\Person.sql" />
-    <Build Include="Tables\ReferenceData\Company.sql" />
     <Build Include="Tables\ReferenceData\CompanyRule.sql" />
     <Build Include="Tables\ReferenceData\CostCentre.sql" />
     <Build Include="Tables\ReferenceData\Department.sql" />
     <Build Include="Tables\ReferenceData\EmployeeStatus.sql" />
-    <Build Include="Tables\ReferenceData\EmploymentType.sql" />
     <Build Include="Tables\ReferenceData\JobTitle.sql" />
     <Build Include="Tables\ReferenceData\Position.sql" />
     <Build Include="Tables\ReferenceData\RemunerationDefinition.sql" />
