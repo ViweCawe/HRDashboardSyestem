@@ -2,6 +2,8 @@
 
 - Preserve the existing three projects and feature folders. Read docs/architecture.md and the relevant import/database contract before changing behaviour.
 - Use Dapper and named SQL stored procedures for HR data. Existing EF Core is for Identity only.
+- Follow .editorconfig: four-space C#/Razor/SQL indentation, expanded blocks and readable markup rather than whole sections on one line. Preserve logic when formatting.
+- Run bash scripts/check-code-quality.sh before delivery. Resolve complete merge conflicts; never commit conflict markers or blindly retain both conflicting implementations.
 - Keep business rules and import orchestration in ClassLibrary, not Razor components. Use feature-specific interfaces and constructor injection.
 - PersonId identifies a person; EmploymentId identifies an engagement. Re-employment gets a new EmployeeCode. Employee codes may also be recycled for a different person and are never person primary keys.
 - HR validates passports. Accept supplied passport text without issuing-country or document-format validation; preserve case, leading zeros and punctuation. Country is optional metadata and N/A remains an unused-field marker. Ambiguous person bindings must not silently merge people.

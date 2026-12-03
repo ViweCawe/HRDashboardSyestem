@@ -5,44 +5,101 @@
 @inject HrErrorReporter Errors
 
 <section class="hr-panel">
-    <div class="hr-panel-header"><div><h2>Monthly active employees</h2><p>Compare people marked Active in each month's imported snapshot.</p></div>
-        <div class="hr-field"><label for="comparison-month">Reporting month</label><input id="comparison-month" class="form-control" type="month" value="@month" @onchange="ChangeMonthAsync" disabled="@busy" /></div>
+    <div class="hr-panel-header">
+        <div>
+            <h2>Monthly active employees</h2>
+            <p>Compare people marked Active in each month's imported snapshot.</p>
+        </div>
+        <div class="hr-field">
+            <label for="comparison-month">Reporting month</label>
+            <input id="comparison-month" class="form-control" type="month" value="@month" @onchange="ChangeMonthAsync" disabled="@busy" />
+        </div>
     </div>
     <MessageBanner Message="@error" Tone="error" />
-    @if (busy) { <div class="hr-loading" role="status">Loading monthly snapshots…</div> }
+    @if (busy)
+    {
+        <div class="hr-loading" role="status">Loading monthly snapshots…</div>
+    }
     else if (counts.Count > 0)
     {
-        <div class="hr-table-wrap"><table class="hr-table"><thead><tr><th>Month</th><th>Latest source date</th><th>Active people</th><th>Employment rows in snapshot</th></tr></thead><tbody>
-            @foreach (var row in counts)
-            {
-                <tr><td><strong>@row.MonthStart.ToString("MMM yyyy")</strong></td><td>@(row.SnapshotDate?.ToString("dd MMM yyyy") ?? "No snapshot imported")</td><td>@(row.ActivePeople?.ToString("N0") ?? "Unavailable")</td><td>@(row.SnapshotRecords?.ToString("N0") ?? "—")</td></tr>
-            }
-        </tbody></table></div>
+        <div class="hr-table-wrap">
+            <table class="hr-table">
+                <thead>
+                    <tr>
+                        <th>Month</th>
+                        <th>Latest source date</th>
+                        <th>Active people</th>
+                        <th>Employment rows in snapshot</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in counts)
+                    {
+                        <tr>
+                            <td>
+                                <strong>@row.MonthStart.ToString("MMM yyyy")</strong>
+                            </td>
+                            <td>@(row.SnapshotDate?.ToString("dd MMM yyyy") ?? "No snapshot imported")</td>
+                            <td>@(row.ActivePeople?.ToString("N0") ?? "Unavailable")</td>
+                            <td>@(row.SnapshotRecords?.ToString("N0") ?? "—")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
         @if (counts.Count == 2 && counts[0].ActivePeople is int previous && counts[1].ActivePeople is int current)
-        { <div class="hr-panel-body"><strong>Change: @((current - previous).ToString("+0;-0;0")) active people</strong></div> }
+        {
+            <div class="hr-panel-body">
+                <strong>Change: @((current - previous).ToString("+0;-0;0")) active people</strong>
+            </div>
+        }
     }
-    <div class="hr-panel-body"><p class="hr-muted hr-small mb-0">Counts use the latest employee snapshot within each month. The default financial year starts in July; selecting an older month uses its financial year. Older source history is retained. Upload complete employee lists for comparable totals. Missing months are unavailable, rather than zero. Planned end dates do not change the Sage status.</p></div>
+    <div class="hr-panel-body">
+        <p class="hr-muted hr-small mb-0">
+            Counts use the latest employee snapshot within each month. The default financial year starts in July; selecting an older month uses its financial year. Older source history is retained. Upload complete employee lists for comparable totals. Missing months are unavailable, rather than zero. Planned end dates do not change the Sage status.
+        </p>
+    </div>
 </section>
 
-@code {
+@code
+{
     private string month = DateTime.Today.ToString("yyyy-MM", CultureInfo.InvariantCulture);
     private IReadOnlyList<EmployeeMonthlyCount> counts = [];
     private string? error;
     private bool busy;
     protected override Task OnInitializedAsync() => LoadAsync();
-    private Task ChangeMonthAsync(ChangeEventArgs args) { month = args.Value?.ToString() ?? ""; return LoadAsync(); }
+    private Task ChangeMonthAsync(ChangeEventArgs args)
+    {
+        month = args.Value?.ToString() ?? "";
+        return LoadAsync();
+    }
+
     private async Task LoadAsync()
     {
         var user = (await Authentication.GetAuthenticationStateAsync()).User;
-        if (!user.IsInRole("HRReader") && !user.IsInRole("HRAdmin")) return;
+        if (!user.IsInRole("HRReader") && !user.IsInRole("HRAdmin"))
+            return;
         error = null;
-        if (!DateTime.TryParseExact(month + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var selected)
-            || selected < new DateTime(1, 2, 1))
-        { counts = []; error = "Select a valid reporting month."; return; }
+        if (!DateTime.TryParseExact(month + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var selected) || selected < new DateTime(1, 2, 1))
+        {
+            counts = [];
+            error = "Select a valid reporting month.";
+            return;
+        }
+
         busy = true;
-        try { counts = await Employees.GetMonthlyCountsAsync(selected, FinancialYear.Start(selected)); }
+        try
+        {
+            counts = await Employees.GetMonthlyCountsAsync(selected, FinancialYear.Start(selected));
+        }
         catch (Exception ex) when (ex is System.Data.Common.DbException or InvalidOperationException)
-        { counts = []; error = Errors.Report(ex, "Load monthly employee snapshots"); }
-        finally { busy = false; }
+        {
+            counts = [];
+            error = Errors.Report(ex, "Load monthly employee snapshots");
+        }
+        finally
+        {
+            busy = false;
+        }
     }
 }

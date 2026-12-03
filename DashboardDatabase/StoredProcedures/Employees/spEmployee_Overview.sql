@@ -28,7 +28,22 @@ BEGIN
     LEFT JOIN hr.CompanyRule cr ON cr.CompanyRuleId = s.CompanyRuleId
     LEFT JOIN hr.RemunerationDefinition rd ON rd.RemunerationDefinitionId = s.RemunerationDefinitionId
     WHERE s.EmploymentId = @EmploymentId AND (@HistoryFromDate IS NULL OR s.SnapshotDate >= @HistoryFromDate) ORDER BY s.SnapshotDate DESC;
-    SELECT CASE c.ChangedField WHEN 'DepartmentId' THEN 'Department' WHEN 'CostCentreId' THEN 'Cost centre' WHEN 'JobTitleId' THEN 'Job title' WHEN 'PositionId' THEN 'Position' WHEN 'EmployeeStatusId' THEN 'Employee status' WHEN 'CompanyRuleId' THEN 'Employee type' WHEN 'RemunerationDefinitionId' THEN 'Remuneration definition' WHEN 'TerminationReasonId' THEN 'Termination reason' WHEN 'SourceReportsToCode' THEN 'Reports to' WHEN 'GenderCode' THEN 'Gender' WHEN 'RacialGroupCode' THEN 'Racial group' WHEN 'PlannedEndDate' THEN 'Planned end date' WHEN 'TerminationDate' THEN 'Termination date' ELSE c.ChangedField END FieldName,
+    SELECT CASE c.ChangedField
+            WHEN 'DepartmentId' THEN 'Department'
+            WHEN 'CostCentreId' THEN 'Cost centre'
+            WHEN 'JobTitleId' THEN 'Job title'
+            WHEN 'PositionId' THEN 'Position'
+            WHEN 'EmployeeStatusId' THEN 'Employee status'
+            WHEN 'CompanyRuleId' THEN 'Employee type'
+            WHEN 'RemunerationDefinitionId' THEN 'Remuneration definition'
+            WHEN 'TerminationReasonId' THEN 'Termination reason'
+            WHEN 'SourceReportsToCode' THEN 'Reports to'
+            WHEN 'GenderCode' THEN 'Gender'
+            WHEN 'RacialGroupCode' THEN 'Racial group'
+            WHEN 'PlannedEndDate' THEN 'Planned end date'
+            WHEN 'TerminationDate' THEN 'Termination date'
+            ELSE c.ChangedField
+        END FieldName,
         CASE c.ChangedField
             WHEN 'DepartmentId' THEN COALESCE((SELECT Name FROM hr.Department WHERE DepartmentId = TRY_CONVERT(int, c.OldValue)), c.OldValue)
             WHEN 'CostCentreId' THEN COALESCE((SELECT Name FROM hr.CostCentre WHERE CostCentreId = TRY_CONVERT(int, c.OldValue)), c.OldValue)

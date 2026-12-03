@@ -27,7 +27,6 @@ public sealed class EmployeeImportServiceTests
         Assert.Single(preview.Rows);
         Assert.Empty(preview.Issues);
     }
-
     [Fact]
     public async Task ValidationFailuresReachStagingAsReviewIssues()
     {
@@ -39,7 +38,6 @@ public sealed class EmployeeImportServiceTests
         Assert.Contains(repository.Preview!.Issues, i => i.RuleCode == "MissingIdentity");
         Assert.Equal("Invalid", Assert.Single(repository.Preview.Rows).ValidationStatus);
     }
-
     [Fact]
     public async Task OversizedUploadCannotReachTheDatabase()
     {
@@ -49,7 +47,6 @@ public sealed class EmployeeImportServiceTests
         await Assert.ThrowsAsync<InvalidDataException>(() => service.StageAsync(stream, "employees.csv", AsOf, "hr-user"));
         Assert.Equal(0, repository.Calls);
     }
-
     [Fact]
     public async Task InvalidUtf8CannotReachTheDatabase()
     {
@@ -59,7 +56,6 @@ public sealed class EmployeeImportServiceTests
         await Assert.ThrowsAsync<InvalidDataException>(() => service.StageAsync(stream, "employees.csv", AsOf, "hr-user"));
         Assert.Equal(0, repository.Calls);
     }
-
     [Fact]
     public async Task UploadRequiresAnActorForAuditLineage()
     {
@@ -69,7 +65,6 @@ public sealed class EmployeeImportServiceTests
         await Assert.ThrowsAnyAsync<ArgumentException>(() => service.StageAsync(stream, "employees.csv", AsOf, " "));
         Assert.Equal(0, repository.Calls);
     }
-
     [Fact]
     public async Task CancellationCannotStageAnIncompleteFile()
     {
@@ -81,7 +76,6 @@ public sealed class EmployeeImportServiceTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.StageAsync(stream, "employees.csv", AsOf, "hr-user", cancellationToken: cancellation.Token));
         Assert.Equal(0, repository.Calls);
     }
-
     [Fact]
     public async Task HistoricalModeTravelsWithTheBatchWithoutInventingIdentityData()
     {
@@ -103,7 +97,12 @@ public sealed class EmployeeImportServiceTests
         public EmployeeImportPreview? Preview { get; private set; }
         public Task<ImportBatch> StageAsync(string fileName, string fileHash, DateTime asOfDate, string importedBy, EmployeeImportPreview preview, CancellationToken cancellationToken = default, bool isHistorical = false)
         {
-            IsHistorical = isHistorical; Calls++; FileName = fileName; Actor = importedBy; AsOfDate = asOfDate; Preview = preview;
+            IsHistorical = isHistorical;
+            Calls++;
+            FileName = fileName;
+            Actor = importedBy;
+            AsOfDate = asOfDate;
+            Preview = preview;
             return Task.FromResult(new ImportBatch { Status = preview.Issues.Count == 0 ? "Staged" : "Review" });
         }
         public Task<IReadOnlyList<ImportBatch>> GetRecentAsync(CancellationToken cancellationToken = default, bool includeDeleted = false) => throw new NotSupportedException();

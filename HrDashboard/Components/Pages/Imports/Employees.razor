@@ -11,33 +11,238 @@
 @inject ILogger<Employees> Logger
 
 <PageTitle>Import centre · HR Dashboard</PageTitle>
-<PageHeader Eyebrow="DATA MANAGEMENT" Title="Import centre" Description="Choose the document type and the date its data represents. Monthly employee snapshots preserve each reporting period." />
-<ol class="hr-steps" aria-label="Import progress"><li class="current"><span>1</span>Upload file</li><li><span>2</span>Review &amp; validate</li><li><span>3</span>Publish records</li></ol>
-<section class="hr-panel"><div class="hr-panel-body hr-field"><label for="document-type">Document type</label>
-    <select id="document-type" class="form-select" @bind="documentType" @bind:after="ChangeDocumentType" disabled="@busy">
-        <option value="Employees">Employee list snapshot (monthly)</option><option value="LeaveBalances">Leave balances — Coming next</option><option value="Hours">Hours — Coming next</option>
-    </select><p>Each source has its own import contract and database records.</p>
-    @if (documentType != "Employees") { <MessageBanner Tone="info" Message="@(documentType == "Hours" ? "Hours import — coming next. Its clocking and paid-hour mappings must be confirmed before upload is enabled." : "Leave import — coming next. Its units and period/YTD meaning must be confirmed before upload is enabled.")" /> }
-</div></section>
-<MessageBanner Message="@error" Tone="error" />
-@if (!databaseReady && !loadingRecent) { <MessageBanner Tone="info" Message="Upload is paused until the HR database connection and import definitions are ready. Use Refresh below after the database is updated." /> }
-<div class="hr-two-col">
-    <section class="hr-panel"><div class="hr-panel-header"><div><h2>Upload employee records</h2><p>Use the employee list exported from Sage.</p></div><span class="hr-tag">CSV</span></div><div class="hr-panel-body">
-        <div class="hr-form-grid"><div class="hr-field"><label for="source-date">Snapshot as-of date</label><InputDate id="source-date" class="form-control" @bind-Value="asOf" disabled="@(busy || !databaseReady || documentType != "Employees")" /><p>Required: choose the date this list represents, not the upload date. Use a complete list for monthly comparisons.</p></div><div class="hr-field"><label for="delimiter">CSV delimiter</label><select id="delimiter" class="form-select" @bind="delimiter" disabled="@busy"><option value=",">Comma (,)</option><option value=";">Semicolon (;)</option></select><p>Choose the separator used in your file.</p></div></div>
-        <div class="hr-field mb-3"><label class="hr-check-label"><InputCheckbox id="historical-mode" @bind-Value="isHistorical" disabled="@(busy || !databaseReady || documentType != "Employees")" />Historical snapshot — link existing employees only</label><p>Use for older lists without ID columns. Company, employee code, engagement date and status are required. Other missing attributes stay unknown; existing birth dates are retained.</p></div><div class="hr-upload-box"><span class="hr-upload-symbol"><AppIcon Name="upload" /></span><h3>Choose your employee export</h3><p>UTF-8 CSV · Up to 5 MB · Maximum 20,000 records</p><label class="visually-hidden" for="employee-file">Employee CSV file</label><InputFile id="employee-file" class="form-control hr-file-input" accept=".csv" OnChange="ChooseFile" @key="(documentType, fileInputVersion)" disabled="@(busy || !databaseReady || documentType != "Employees")" />@if (file is not null) { <p class="hr-file-info">@file.Name · @((file.Size / 1024d).ToString("N1")) KB</p> }</div>
-        <div class="hr-form-footer"><small><AppIcon Name="shield" />Publication adds a dated snapshot; earlier snapshots remain available.</small><button class="btn btn-primary" disabled="@(busy || !databaseReady || file is null || asOf is null || documentType != "Employees")" @onclick="StageAsync">@(busy ? "Validating…" : "Validate file")<AppIcon Name="arrow" /></button></div>
-    </div></section>
-    <aside class="hr-note-card"><AppIcon Name="file" /><h3>Before you upload</h3><p>A consistent export helps us connect the right records.</p><ul class="hr-checklist"><li><AppIcon Name="check" />Include employee code and engagement date.</li><li><AppIcon Name="check" />@(isHistorical ? "Existing employee code and engagement date provide the historical link. ID columns may be absent." : "Supply an ID number or an HR-validated passport number. ESS approvers may omit these.")</li><li><AppIcon Name="check" />Keep the employee status column included.</li><li><AppIcon Name="check" />Use dates in day/month/year or year/month/day format.</li></ul><a class="hr-inline-link mb-3" href="examples/employees.csv" download="employees-example.csv"><AppIcon Name="file" />Download example CSV</a><p class="hr-small">Reappointments remain separate engagements. Repeating the same file and date will not create duplicates.</p></aside>
-</div>
-<section class="hr-panel"><div class="hr-panel-body"><label class="hr-check-label"><InputCheckbox id="include-deleted-imports" @bind-Value="includeDeleted" @bind-Value:after="LoadRecentAsync" disabled="@(busy || loadingRecent)" />Show deleted imports for restoration</label></div><div class="hr-panel-header"><div><h2>Recent employee imports</h2><p>Track validation and publication for your latest 50 batches.</p></div><button class="btn btn-link" disabled="@(busy || loadingRecent)" @onclick="LoadRecentAsync"><AppIcon Name="history" />Refresh</button></div>
-@if (!databaseReady) { <div class="hr-panel-body"><p>@(loadingRecent ? "Checking employee imports…" : "Recent imports are unavailable. Resolve the connection or database error above, then refresh.")</p></div> }
-else if (batches.Count == 0) { <EmptyState Icon="upload" Title="Your first import starts here" Description="Choose an employee export above. After validation, your batch and any issues will appear here." /> }
-else { <div class="hr-table-wrap"><table class="hr-table"><thead><tr><th>File</th><th>Export date</th><th>Records</th><th>Status</th><th><span class="visually-hidden">Open batch</span></th></tr></thead><tbody>
-@foreach (var batch in batches) { <tr><td><a href="@($"imports/employees/{batch.ImportBatchId}")"><strong>@batch.FileName</strong></a><small>Batch #@batch.ImportBatchId @(batch.IsHistorical ? "· Historical" : "")</small></td><td>@batch.SourceAsOfDate.ToString("dd MMM yyyy")</td><td>@batch.RowCount.ToString("N0")</td><td><StatusBadge Status="@batch.Status" /></td><td><a class="hr-icon-link" href="@($"imports/employees/{batch.ImportBatchId}")" aria-label="@($"Review batch {batch.ImportBatchId}")"><AppIcon Name="arrow" /></a></td></tr> }
-</tbody></table></div> }
+<PageHeader
+    Eyebrow="DATA MANAGEMENT"
+    Title="Import centre"
+    Description="Choose the document type and the date its data represents. Monthly employee snapshots preserve each reporting period." />
+<ol class="hr-steps" aria-label="Import progress">
+    <li class="current">
+        <span>1</span>
+        Upload file
+    </li>
+    <li>
+        <span>2</span>
+        Review &amp; validate
+    </li>
+    <li>
+        <span>3</span>
+        Publish records
+    </li>
+</ol>
+<section class="hr-panel">
+    <div class="hr-panel-body hr-field">
+        <label for="document-type">Document type</label>
+        <select id="document-type" class="form-select" @bind="documentType" @bind:after="ChangeDocumentType" disabled="@busy">
+            <option value="Employees">Employee list snapshot (monthly)</option>
+            <option value="LeaveBalances">Leave balances — Coming next</option>
+            <option value="Hours">Hours — Coming next</option>
+        </select>
+        <p>Each source has its own import contract and database records.</p>
+        @if (documentType != "Employees")
+        {
+            <MessageBanner
+                Tone="info"
+                Message="@(documentType == "Hours" ? "Hours import — coming next. Its clocking and paid-hour mappings must be confirmed before upload is enabled." : "Leave import — coming next. Its units and period/YTD meaning must be confirmed before upload is enabled.")" />
+        }
+    </div>
 </section>
-@code {
-    [SupplyParameterFromQuery(Name = "historical")] public bool OpenHistorical { get; set; }
+<MessageBanner Message="@error" Tone="error" />
+@if (!databaseReady && !loadingRecent)
+{
+    <MessageBanner
+        Tone="info"
+        Message="Upload is paused until the HR database connection and import definitions are ready. Use Refresh below after the database is updated." />
+}
+<div class="hr-two-col">
+    <section class="hr-panel">
+        <div class="hr-panel-header">
+            <div>
+                <h2>Upload employee records</h2>
+                <p>Use the employee list exported from Sage.</p>
+            </div>
+            <span class="hr-tag">CSV</span>
+        </div>
+        <div class="hr-panel-body">
+            <div class="hr-form-grid">
+                <div class="hr-field">
+                    <label for="source-date">Snapshot as-of date</label>
+                    <InputDate
+                        id="source-date"
+                        class="form-control"
+                        @bind-Value="asOf"
+                        disabled="@(busy || !databaseReady || documentType != "Employees")" />
+                    <p>Required: choose the date this list represents, not the upload date. Use a complete list for monthly comparisons.</p>
+                </div>
+                <div class="hr-field">
+                    <label for="delimiter">CSV delimiter</label>
+                    <select id="delimiter" class="form-select" @bind="delimiter" disabled="@busy">
+                        <option value=",">Comma (,)</option>
+                        <option value=";">Semicolon (;)</option>
+                    </select>
+                    <p>Choose the separator used in your file.</p>
+                </div>
+            </div>
+            <div class="hr-field mb-3">
+                <label class="hr-check-label">
+                    <InputCheckbox
+                        id="historical-mode"
+                        @bind-Value="isHistorical"
+                        disabled="@(busy || !databaseReady || documentType != "Employees")" />
+                    Historical snapshot — link existing employees only
+                </label>
+                <p>
+                    Use for older lists without ID columns. Employee code, engagement date and status are required. Other missing attributes stay unknown; existing birth dates are retained.
+                </p>
+            </div>
+            <div class="hr-upload-box">
+                <span class="hr-upload-symbol">
+                    <AppIcon Name="upload" />
+                </span>
+                <h3>Choose your employee export</h3>
+                <p>UTF-8 CSV · Up to 5 MB · Maximum 20,000 records</p>
+                <label class="visually-hidden" for="employee-file">Employee CSV file</label>
+                <InputFile
+                    id="employee-file"
+                    class="form-control hr-file-input"
+                    accept=".csv"
+                    OnChange="ChooseFile"
+                    @key="(documentType, fileInputVersion)"
+                    disabled="@(busy || !databaseReady || documentType != "Employees")" />
+                @if (file is not null)
+                {
+                    <p class="hr-file-info">@file.Name · @((file.Size / 1024d).ToString("N1")) KB</p>
+                }
+            </div>
+            <div class="hr-form-footer">
+                <small>
+                    <AppIcon Name="shield" />
+                    Publication adds a dated snapshot; earlier snapshots remain available.
+                </small>
+                <button
+                    class="btn btn-primary"
+                    disabled="@(busy || !databaseReady || file is null || asOf is null || documentType != "Employees")"
+                    @onclick="StageAsync">
+                    @(busy ? "Validating…" : "Validate file")
+                    <AppIcon Name="arrow" />
+                </button>
+            </div>
+        </div>
+    </section>
+    <aside class="hr-note-card">
+        <AppIcon Name="file" />
+        <h3>Before you upload</h3>
+        <p>A consistent export helps us connect the right records.</p>
+        <ul class="hr-checklist">
+            <li>
+                <AppIcon Name="check" />
+                Include employee code and engagement date.
+            </li>
+            <li>
+                <AppIcon Name="check" />
+                @(isHistorical ? "Existing employee code and engagement date provide the historical link. ID columns may be absent." : "Supply an ID number or an HR-validated passport number. ESS approvers may omit these.")
+            </li>
+            <li>
+                <AppIcon Name="check" />
+                Keep the employee status column included.
+            </li>
+            <li>
+                <AppIcon Name="check" />
+                Use dates in day/month/year or year/month/day format.
+            </li>
+        </ul>
+        <a class="hr-inline-link mb-3" href="examples/employees.csv" download="employees-example.csv">
+            <AppIcon Name="file" />
+            Download example CSV
+        </a>
+        <p class="hr-small">Reappointments remain separate engagements. Repeating the same file and date will not create duplicates.</p>
+    </aside>
+</div>
+<section class="hr-panel">
+    <div class="hr-panel-body">
+        <label class="hr-check-label">
+            <InputCheckbox
+                id="include-deleted-imports"
+                @bind-Value="includeDeleted"
+                @bind-Value:after="LoadRecentAsync"
+                disabled="@(busy || loadingRecent)" />
+            Show deleted imports for restoration
+        </label>
+    </div>
+    <div class="hr-panel-header">
+        <div>
+            <h2>Recent employee imports</h2>
+            <p>Track validation and publication for your latest 50 batches.</p>
+        </div>
+        <button class="btn btn-link" disabled="@(busy || loadingRecent)" @onclick="LoadRecentAsync">
+            <AppIcon Name="history" />
+            Refresh
+        </button>
+    </div>
+    @if (!databaseReady)
+    {
+        <div class="hr-panel-body">
+            <p>
+                @(loadingRecent ? "Checking employee imports…" : "Recent imports are unavailable. Resolve the connection or database error above, then refresh.")
+            </p>
+        </div>
+    }
+    else if (batches.Count == 0)
+    {
+        <EmptyState
+            Icon="upload"
+            Title="Your first import starts here"
+            Description="Choose an employee export above. After validation, your batch and any issues will appear here." />
+    }
+    else
+    {
+        <div class="hr-table-wrap">
+            <table class="hr-table">
+                <thead>
+                    <tr>
+                        <th>File</th>
+                        <th>Export date</th>
+                        <th>Records</th>
+                        <th>Status</th>
+                        <th>
+                            <span class="visually-hidden">Open batch</span>
+                        </th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var batch in batches)
+                    {
+                        <tr>
+                            <td>
+                                <a href="@($"imports/employees/{batch.ImportBatchId}")">
+                                    <strong>@batch.FileName</strong>
+                                </a>
+                                <small>Batch #@batch.ImportBatchId @(batch.IsHistorical ? "· Historical" : "")</small>
+                            </td>
+                            <td>@batch.SourceAsOfDate.ToString("dd MMM yyyy")</td>
+                            <td>@batch.RowCount.ToString("N0")</td>
+                            <td>
+                                <StatusBadge Status="@batch.Status" />
+                            </td>
+                            <td>
+                                <a
+                                    class="hr-icon-link"
+                                    href="@($"imports/employees/{batch.ImportBatchId}")"
+                                    aria-label="@($"Review batch {batch.ImportBatchId}")">
+                                    <AppIcon Name="arrow" />
+                                </a>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+@code
+{
+    [SupplyParameterFromQuery(Name = "historical")]
+    public bool OpenHistorical { get; set; }
     private DateTime? asOf;
     private string documentType = "Employees";
     private bool isHistorical;
@@ -48,37 +253,74 @@ else { <div class="hr-table-wrap"><table class="hr-table"><thead><tr><th>File</t
     private string? error;
     private IReadOnlyList<ImportBatch> batches = [];
     protected override Task OnInitializedAsync() => LoadRecentAsync();
-    protected override void OnParametersSet() { if (OpenHistorical) isHistorical = true; }
-    private void ChangeDocumentType() { file = null; if (databaseReady) error = null; isHistorical = false; }
+    protected override void OnParametersSet()
+    {
+        if (OpenHistorical)
+            isHistorical = true;
+    }
+
+    private void ChangeDocumentType()
+    {
+        file = null;
+        if (databaseReady)
+            error = null;
+        isHistorical = false;
+    }
+
     private void ChooseFile(InputFileChangeEventArgs args)
     {
         // Selection is metadata only. Do not open the stream, parse or stage here.
         Logger.LogInformation("HR employee file selection received. File count {FileCount}; database ready {DatabaseReady}; busy {Busy}", args.FileCount, databaseReady, busy);
-        if (busy || !databaseReady) return;
+        if (busy || !databaseReady)
+            return;
         file = args.FileCount == 1 ? args.File : null;
         error = null;
         Logger.LogInformation("HR employee file selection complete. File selected {FileSelected}; awaiting explicit validation", file is not null);
     }
+
     private async Task LoadRecentAsync()
     {
-        if (loadingRecent) return;
-        loadingRecent = true; databaseReady = false; error = null;
-        try { batches = await Imports.GetRecentAsync(includeDeleted: includeDeleted); databaseReady = true; }
-        catch (Exception ex) when (ex is System.Data.Common.DbException or InvalidOperationException) { batches = []; error = Errors.Report(ex, "Load recent imports"); }
-        finally { loadingRecent = false; }
+        if (loadingRecent)
+            return;
+        loadingRecent = true;
+        databaseReady = false;
+        error = null;
+        try
+        {
+            batches = await Imports.GetRecentAsync(includeDeleted: includeDeleted);
+            databaseReady = true;
+        }
+        catch (Exception ex) when (ex is System.Data.Common.DbException or InvalidOperationException)
+        {
+            batches = [];
+            error = Errors.Report(ex, "Load recent imports");
+        }
+        finally
+        {
+            loadingRecent = false;
+        }
     }
+
     private async Task StageAsync()
     {
-        if (busy || !databaseReady || file is null || documentType != "Employees") return;
-        if (asOf is null) { error = "Select the snapshot date represented by this export."; return; }
+        if (busy || !databaseReady || file is null || documentType != "Employees")
+            return;
+        if (asOf is null)
+        {
+            error = "Select the snapshot date represented by this export.";
+            return;
+        }
+
         var selectedFile = file;
         var snapshotDate = asOf.Value;
         var historicalMode = isHistorical;
         var selectedDelimiter = delimiter;
-        busy = true; error = null;
+        busy = true;
+        error = null;
         try
         {
-            if (selectedFile.Size > EmployeeImportService.MaxFileSize) throw new InvalidDataException("Choose a CSV file smaller than 5 MB.");
+            if (selectedFile.Size > EmployeeImportService.MaxFileSize)
+                throw new InvalidDataException("Choose a CSV file smaller than 5 MB.");
             using var requestTimeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
             await using var stream = selectedFile.OpenReadStream(EmployeeImportService.MaxFileSize, requestTimeout.Token);
             var user = (await Authentication.GetAuthenticationStateAsync()).User;
@@ -86,10 +328,23 @@ else { <div class="hr-table-wrap"><table class="hr-table"><thead><tr><th>File</t
             var batch = await ImportService.StageAsync(stream, selectedFile.Name, snapshotDate, actor, selectedDelimiter, cancellationToken: requestTimeout.Token, isHistorical: historicalMode);
             Navigation.NavigateTo($"imports/employees/{batch.ImportBatchId}");
         }
-        catch (InvalidDataException ex) { error = ex.Message; }
+        catch (InvalidDataException ex)
+        {
+            error = ex.Message;
+        }
         catch (Exception ex) when (ex is TimeoutException or OperationCanceledException or JSException)
-        { file = null; fileInputVersion++; error = Errors.Report(ex, "Read and stage employee file"); }
-        catch (Exception ex) when (ex is System.Data.Common.DbException or InvalidOperationException or IOException) { error = Errors.Report(ex, "Validate and stage employee file"); }
-        finally { busy = false; }
+        {
+            file = null;
+            fileInputVersion++;
+            error = Errors.Report(ex, "Read and stage employee file");
+        }
+        catch (Exception ex) when (ex is System.Data.Common.DbException or InvalidOperationException or IOException)
+        {
+            error = Errors.Report(ex, "Validate and stage employee file");
+        }
+        finally
+        {
+            busy = false;
+        }
     }
 }

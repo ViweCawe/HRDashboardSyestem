@@ -17,15 +17,12 @@ public sealed class HrErrorReporterTests
     {
         await Assert.ThrowsAsync<HrConnectionConfigurationException>(() => new SqlConnectionFactory(connectionString).OpenAsync());
     }
-
     [Fact]
     public async Task MalformedConnectionIsHandledAsConfigurationInsteadOfAnUnhandledArgumentError()
     {
-        var exception = await Assert.ThrowsAsync<HrConnectionConfigurationException>(
-            () => new SqlConnectionFactory("Not a connection string").OpenAsync());
+        var exception = await Assert.ThrowsAsync<HrConnectionConfigurationException>(() => new SqlConnectionFactory("Not a connection string").OpenAsync());
         Assert.IsType<ArgumentException>(exception.InnerException);
     }
-
     [Theory]
     [InlineData("Development", true)]
     [InlineData("Production", false)]
@@ -35,7 +32,6 @@ public sealed class HrErrorReporterTests
         var reporter = new HrErrorReporter(logger, new TestHrEnvironment { EnvironmentName = environment });
         var exception = new HrConnectionConfigurationException("Password=private-credential; employee=private-person");
         var message = reporter.Report(exception, "Load recent imports");
-
         Assert.Contains("Load recent imports", message);
         Assert.Contains("HR-CONNECTION-CONFIG", message);
         Assert.DoesNotContain("private-credential", message);
@@ -47,7 +43,6 @@ public sealed class HrErrorReporterTests
         Assert.Contains(reference, logger.Message);
         Assert.Same(exception, logger.Exception);
     }
-
     [Fact]
     public void UnknownFailureHasAReferenceWithoutGuessingItsCauseOrExposingItsMessage()
     {
@@ -58,7 +53,6 @@ public sealed class HrErrorReporterTests
         Assert.DoesNotContain("Sensitive source contents", message);
         Assert.DoesNotContain("bash scripts/setup-hr-database.sh", message);
     }
-
     [Fact]
     public void InterruptedImportHasSafeRetryAdviceAndPreservesServerLogCorrelation()
     {

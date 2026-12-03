@@ -118,3 +118,24 @@ New maps to Active while raw source evidence remains intact. Unknown statuses ne
 HR mapping. Reporting defaults to the July-start financial year; older data is
 retained and explicitly selectable. See [upgrade instructions](single-company-upgrade.md)
 before deploying this schema over the legacy database.
+
+## Code readability
+
+Follow `.editorconfig`: four-space C#/Razor/SQL indentation and consistent LF source
+line endings. Use one statement per line, expand executable blocks, keep ordinary
+auto-properties compact, and separate methods with a blank line. Expand nested
+Razor sections and control flow; short text elements may stay on one line. Wrap
+long component attributes and method argument lists where it improves scanning.
+Keep domain/import rules in ClassLibrary and UI handlers in their feature page.
+
+Run `bash scripts/format-code.sh` for authored C# whitespace formatting, or add
+`--check` to verify without edits. The formatter intentionally excludes generated
+Identity migrations and account-template files. For Razor markup, use Visual Studio
+**Format Document** (Ctrl+K, Ctrl+D) and inspect the diff; the C# CLI does not format
+Razor markup. SQL cleanup must preserve comments, literals and query behaviour.
+
+`bash scripts/check-code-quality.sh` rejects unmerged files, conflict markers in
+tracked/untracked source, and staged/unstaged whitespace errors. The complete
+`bash scripts/verify-phase-one.sh` includes that check and C# format verification
+before builds/tests. Resolve merge conflicts by combining the intended changes;
+never remove only the marker lines or automatically accept both implementations.

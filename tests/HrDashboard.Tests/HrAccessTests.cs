@@ -39,8 +39,13 @@ public sealed class HrAccessTests
     public async Task HrPagesEnforceTheirPolicies(string path, string? role, HttpStatusCode expected)
     {
         await using var factory = new HrTestApplication();
-        using var client = factory.CreateClient(new() { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") });
-        if (role is not null) client.DefaultRequestHeaders.Add("X-Test-Role", role);
+        using var client = factory.CreateClient(new()
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = new Uri("https://localhost")
+        });
+        if (role is not null)
+            client.DefaultRequestHeaders.Add("X-Test-Role", role);
         var response = await client.GetAsync(path);
         Assert.Equal(expected, response.StatusCode);
         if (expected == HttpStatusCode.OK)
@@ -62,7 +67,9 @@ public sealed class HrAccessTests
             builder.UseEnvironment("Testing");
             builder.ConfigureTestServices(services =>
             {
-                services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, TestAuthentication>("Test", _ => { });
+                services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, TestAuthentication>("Test", _ =>
+                {
+                });
                 services.PostConfigure<AuthenticationOptions>(options =>
                 {
                     options.DefaultAuthenticateScheme = "Test";
@@ -74,17 +81,20 @@ public sealed class HrAccessTests
             });
         }
     }
+
     private sealed class TestAuthentication(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
         : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
     {
         protected override Task<AuthenticateResult> HandleAuthenticateAsync()
         {
             var role = Request.Headers["X-Test-Role"].ToString();
-            if (string.IsNullOrEmpty(role)) return Task.FromResult(AuthenticateResult.NoResult());
+            if (string.IsNullOrEmpty(role))
+                return Task.FromResult(AuthenticateResult.NoResult());
             var identity = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "test-user"), new Claim(ClaimTypes.Name, "Test User"), new Claim(ClaimTypes.Role, role)], "Test");
             return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), "Test")));
         }
     }
+
     internal sealed class FixtureImportRepository : IEmployeeImportRepository
     {
         private readonly HashSet<long> published = [];
@@ -101,18 +111,46 @@ public sealed class HrAccessTests
         ]);
         public Task<IReadOnlyList<ImportIssue>> GetIssuesAsync(long batchId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ImportIssue>>(batchId == 42 ? [new() { SourceRowNumber = 2, SourceField = "ID Number", RuleCode = "MissingIdentity", Message = "Supply a reliable person identifier.", Severity = "Error" }] : []);
         public Task<ImportBatch> StageAsync(string fileName, string fileHash, DateTime asOfDate, string importedBy, EmployeeImportPreview preview, CancellationToken cancellationToken = default, bool isHistorical = false)
-        { StageCalls++; return Task.FromResult(new ImportBatch { ImportBatchId = preview.Issues.Count > 0 ? 42 : 41, Status = preview.Issues.Count > 0 ? "Review" : "Staged" }); }
+        {
+            StageCalls++;
+            return Task.FromResult(new ImportBatch { ImportBatchId = preview.Issues.Count > 0 ? 42 : 41, Status = preview.Issues.Count > 0 ? "Review" : "Staged" });
+        }
         public Task<EmployeeImportBatchSummary?> GetBatchAsync(long batchId, CancellationToken cancellationToken = default) => Task.FromResult(batchId is 41 or 42 or 43 or 44 ? new EmployeeImportBatchSummary
-        { ImportBatchId = batchId, FileName = "employee-export.csv", SourceAsOfDate = new DateTime(2026, 7, 31), Status = Status(batchId), RowCount = 1, ValidRowCount = batchId == 42 ? 0 : 1, InvalidRowCount = batchId == 42 ? 1 : 0, IssueCount = batchId == 42 ? 1 : 0, PublishedRowCount = Status(batchId) == "Published" ? 1 : 0 } : null);
+        {
+            ImportBatchId = batchId,
+            FileName = "employee-export.csv",
+            SourceAsOfDate = new DateTime(2026, 7, 31),
+            Status = Status(batchId),
+            RowCount = 1,
+            ValidRowCount = batchId == 42 ? 0 : 1,
+            InvalidRowCount = batchId == 42 ? 1 : 0,
+            IssueCount = batchId == 42 ? 1 : 0,
+            PublishedRowCount = Status(batchId) == "Published" ? 1 : 0
+        } : null);
         public Task<IReadOnlyList<EmployeeImportPreviewRow>> GetRowsAsync(long batchId, int offset = 0, int pageSize = 50, string? status = null, CancellationToken cancellationToken = default)
         {
             var rowStatus = batchId == 42 ? "Invalid" : Status(batchId) == "Published" ? "Published" : "Valid";
-            if (offset > 0 || status is not null && status != rowStatus) return Task.FromResult<IReadOnlyList<EmployeeImportPreviewRow>>([]);
+            if (offset > 0 || status is not null && status != rowStatus)
+                return Task.FromResult<IReadOnlyList<EmployeeImportPreviewRow>>([]);
             return Task.FromResult<IReadOnlyList<EmployeeImportPreviewRow>>([new() { SourceRowNumber = 2, EmployeeCode = "EX002", DisplayName = batchId == 44 ? "<img src=x onerror=alert(1)>" : "Alex Example", DateEngagedText = "01/02/2026", DepartmentName = "Operations", JobTitleName = "Supervisor", ValidationStatus = rowStatus }]);
         }
         public Task<ImportDashboardSummary> GetDashboardAsync(CancellationToken cancellationToken = default) => Task.FromResult(new ImportDashboardSummary { EmployeeRecords = 2, PublishedImports = 1, NeedsReview = 1, ReadyToPublish = 1, LatestSnapshotDate = new(2026, 7, 31) });
-        public Task PublishAsync(long batchId, CancellationToken cancellationToken = default) { PublishCalls++; published.Add(batchId); return Task.CompletedTask; }
-        public Task SetDeletedAsync(long batchId, bool isDeleted, string actor, CancellationToken cancellationToken = default) { DeletionCalls++; DeletionActor = actor; if (isDeleted) deleted.Add(batchId); else deleted.Remove(batchId); return Task.CompletedTask; }
+        public Task PublishAsync(long batchId, CancellationToken cancellationToken = default)
+        {
+            PublishCalls++;
+            published.Add(batchId);
+            return Task.CompletedTask;
+        }
+        public Task SetDeletedAsync(long batchId, bool isDeleted, string actor, CancellationToken cancellationToken = default)
+        {
+            DeletionCalls++;
+            DeletionActor = actor;
+            if (isDeleted)
+                deleted.Add(batchId);
+            else
+                deleted.Remove(batchId);
+            return Task.CompletedTask;
+        }
         private string Status(long id) => deleted.Contains(id) ? "Deleted" : id == 42 ? "Review" : id == 43 || published.Contains(id) ? "Published" : "Staged";
     }
 
@@ -124,27 +162,51 @@ public sealed class HrAccessTests
         public Task<EmployeeWorkforceReport> GetWorkforceAsync(EmployeeWorkforceQuery query, CancellationToken cancellationToken = default)
         {
             LastWorkforceQuery = query;
-            var options = new EmployeeFilterOption[] {
-
-                new() { Dimension = "Status", Id = 2, Name = "Active" },
-                new() { Dimension = "CompanyRule", Id = 3, Name = "MP - Monthly Permanent" },
-                new() { Dimension = "CostCentre", Id = 4, Name = "Operations" },
-                new() { Dimension = "Department", Id = 5, Name = "Operations" },
-                new() { Dimension = "WorkPattern", Id = 1, Name = "Office workers (Monday–Friday)" },
-                new() { Dimension = "Remuneration", Id = 6, Name = "SAL - Salaried" } };
-            return Task.FromResult(new EmployeeWorkforceReport(HasMonthlySnapshots ? [Employee] : [],
-                new EmployeeWorkforcePeriod[] {
-                    new() { RequestedDate = query.AsOfDate, LastSnapshotDate = HasMonthlySnapshots ? query.AsOfDate : null, FirstSnapshotDate = HasMonthlySnapshots ? query.AsOfDate : null, People = HasMonthlySnapshots ? 87 : null, ActivePeople = HasMonthlySnapshots ? 80 : null, Engagements = HasMonthlySnapshots ? 90 : null },
-                    new() { IsComparison = true, RequestedDate = query.CompareDate, LastSnapshotDate = HasMonthlySnapshots ? query.CompareDate : null, People = HasMonthlySnapshots ? 77 : null, ActivePeople = HasMonthlySnapshots ? 70 : null, Engagements = HasMonthlySnapshots ? 79 : null } },
-                HasMonthlySnapshots ? [new() { Dimension = "CompanyRule", ValueId = 3, Name = "MP - Monthly Permanent", People = 80 }, new() { Dimension = "CompanyRule", ValueId = 3, Name = "MP - Monthly Permanent", People = 70, IsComparison = true }] : [], options));
+            var options = new EmployeeFilterOption[]
+            {
+        new()
+        {
+            Dimension = "Status",
+            Id = 2,
+            Name = "Active"
+        },
+        new()
+        {
+            Dimension = "CompanyRule",
+            Id = 3,
+            Name = "MP - Monthly Permanent"
+        },
+        new()
+        {
+            Dimension = "CostCentre",
+            Id = 4,
+            Name = "Operations"
+        },
+        new()
+        {
+            Dimension = "Department",
+            Id = 5,
+            Name = "Operations"
+        },
+        new()
+        {
+            Dimension = "WorkPattern",
+            Id = 1,
+            Name = "Office workers (Monday–Friday)"
+        },
+        new()
+        {
+            Dimension = "Remuneration",
+            Id = 6,
+            Name = "SAL - Salaried"
+        }
+            };
+            return Task.FromResult(new EmployeeWorkforceReport(HasMonthlySnapshots ? [Employee] : [], new EmployeeWorkforcePeriod[] { new() { RequestedDate = query.AsOfDate, LastSnapshotDate = HasMonthlySnapshots ? query.AsOfDate : null, FirstSnapshotDate = HasMonthlySnapshots ? query.AsOfDate : null, People = HasMonthlySnapshots ? 87 : null, ActivePeople = HasMonthlySnapshots ? 80 : null, Engagements = HasMonthlySnapshots ? 90 : null }, new() { IsComparison = true, RequestedDate = query.CompareDate, LastSnapshotDate = HasMonthlySnapshots ? query.CompareDate : null, People = HasMonthlySnapshots ? 77 : null, ActivePeople = HasMonthlySnapshots ? 70 : null, Engagements = HasMonthlySnapshots ? 79 : null } }, HasMonthlySnapshots ? [new() { Dimension = "CompanyRule", ValueId = 3, Name = "MP - Monthly Permanent", People = 80 }, new() { Dimension = "CompanyRule", ValueId = 3, Name = "MP - Monthly Permanent", People = 70, IsComparison = true }] : [], options));
         }
         public Task<IReadOnlyList<EmployeeMonthlyCount>> GetMonthlyCountsAsync(DateTime month, DateTime? historyFromDate = null, CancellationToken cancellationToken = default)
         {
             var first = new DateTime(month.Year, month.Month, 1);
-            return Task.FromResult<IReadOnlyList<EmployeeMonthlyCount>>([
-                new() { MonthStart = first.AddMonths(-1), SnapshotDate = HasMonthlySnapshots ? first.AddDays(-1) : null, ActivePeople = HasMonthlySnapshots ? 2 : null, SnapshotRecords = HasMonthlySnapshots ? 3 : null },
-                new() { MonthStart = first, SnapshotDate = HasMonthlySnapshots ? first.AddMonths(1).AddDays(-1) : null, ActivePeople = HasMonthlySnapshots ? 3 : null, SnapshotRecords = HasMonthlySnapshots ? 4 : null }
-            ]);
+            return Task.FromResult<IReadOnlyList<EmployeeMonthlyCount>>([new() { MonthStart = first.AddMonths(-1), SnapshotDate = HasMonthlySnapshots ? first.AddDays(-1) : null, ActivePeople = HasMonthlySnapshots ? 2 : null, SnapshotRecords = HasMonthlySnapshots ? 3 : null }, new() { MonthStart = first, SnapshotDate = HasMonthlySnapshots ? first.AddMonths(1).AddDays(-1) : null, ActivePeople = HasMonthlySnapshots ? 3 : null, SnapshotRecords = HasMonthlySnapshots ? 4 : null }]);
         }
         private static EmployeeListItem Employee => new() { PersonId = 1, EmploymentId = 101, EmployeeCode = "EX002", DisplayName = "Alex Example", DateEngaged = new(2026, 2, 1), PlannedEndDate = new(2026, 12, 31), SnapshotDate = new(2026, 7, 31), StatusName = "Active", DepartmentName = "Operations", JobTitleName = "Supervisor", CompanyRuleName = "MP - Monthly Permanent", CostCentreName = "Operations", RemunerationDefinitionName = "SAL - Salaried" };
         public Task<IReadOnlyList<EmployeeListItem>> GetAsync(DateTime asOfDate, string? search = null, int offset = 0, int pageSize = 50, CancellationToken cancellationToken = default)
@@ -152,10 +214,7 @@ public sealed class HrAccessTests
         public Task<EmployeeOverview?> GetOverviewAsync(long employmentId, DateTime? historyFromDate = null, CancellationToken cancellationToken = default)
         {
             LastHistoryFromDate = historyFromDate;
-            return Task.FromResult<EmployeeOverview?>(employmentId != 101 ? null : new(Employee,
-                [Employee, new() { EmploymentId = 100, EmployeeCode = "EX001", DateEngaged = new(2020, 2, 1), StatusName = "Terminated" }],
-                [new() { SnapshotDate = new(2026, 7, 31), PlannedEndDate = new(2026, 12, 31), StatusName = "Active", DepartmentName = "Operations", CostCentreName = "Operations", JobTitleName = "Supervisor", CompanyRuleName = "Permanent" }, new() { SnapshotDate = new(2026, 6, 30), StatusName = "Active", DepartmentName = "Operations", CostCentreName = "Operations", JobTitleName = "Administrator", CompanyRuleName = "Permanent" }],
-                [new() { FieldName = "Job title", OldValue = "Administrator", NewValue = "Supervisor", ChangeType = "DetectedChange", IsConfirmed = false }]));
+            return Task.FromResult<EmployeeOverview?>(employmentId != 101 ? null : new(Employee, [Employee, new() { EmploymentId = 100, EmployeeCode = "EX001", DateEngaged = new(2020, 2, 1), StatusName = "Terminated" }], [new() { SnapshotDate = new(2026, 7, 31), PlannedEndDate = new(2026, 12, 31), StatusName = "Active", DepartmentName = "Operations", CostCentreName = "Operations", JobTitleName = "Supervisor", CompanyRuleName = "Permanent" }, new() { SnapshotDate = new(2026, 6, 30), StatusName = "Active", DepartmentName = "Operations", CostCentreName = "Operations", JobTitleName = "Administrator", CompanyRuleName = "Permanent" }], [new() { FieldName = "Job title", OldValue = "Administrator", NewValue = "Supervisor", ChangeType = "DetectedChange", IsConfirmed = false }]));
         }
     }
 }

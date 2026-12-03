@@ -117,3 +117,12 @@ HrConnection pointed there and publish DashboardDatabase to that same target. Us
 `bash scripts/setup-hr-database.sh --checks-only` to run disposable checks without
 publishing a different development database or changing the app connection.
 See the [source design review](docs/design-review.md) for alignment and remaining gaps.
+
+### Formatting and source checks
+
+Use `bash scripts/format-code.sh` to format authored C#, and
+`bash scripts/format-code.sh --check` to check formatting without changes. Visual
+Studio reads `.editorconfig`; use Ctrl+K, Ctrl+D for Razor document formatting.
+`bash scripts/verify-phase-one.sh` checks unresolved conflicts/markers and formatting
+before building/testing. Local merge conflicts must be resolved before pulling
+further updates; repository formatting cannot resolve unseen local edits.
