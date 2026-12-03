@@ -129,3 +129,35 @@ Primary references:
 - [ASP.NET Core configuration](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/configuration/?view=aspnetcore-10.0)
 - [Blazor upload troubleshooting](https://learn.microsoft.com/en-us/aspnet/core/blazor/file-uploads?view=aspnetcore-10.0#troubleshoot)
 - [IIS troubleshooting and stdout logging](https://learn.microsoft.com/en-us/aspnet/core/test/troubleshoot-azure-iis?view=aspnetcore-10.0)
+
+## File selection completes, then only the Visual Studio process exits
+
+Observed evidence: the selection-received and selection-complete markers appear,
+with database ready true; the process then exits -1 without a shown exception.
+The user reports successful validation/publication when running the same app from
+Bash. This narrows investigation to differences in Visual Studio's launch/debug
+session; exit -1 alone does not prove which component ended the process.
+
+The HTTPS redirect-port warning on the http profile means no HTTPS port was
+discovered, so redirect does not occur. It does not terminate the application.
+Use the existing https profile when intentionally testing HTTPS; do not disable
+production HTTPS handling to treat this development warning as a crash.
+
+A new `http-manual-browser` launch profile uses the same Project/Kestrel HTTP URL
+and Development environment, with launchBrowser false. Stop the Bash/other app
+instance first, select this profile in Visual Studio, press F5, then open
+http://localhost:5175 manually in a normal browser window. This separates browser
+launch integration from server-side C# debugging. It is a diagnostic/workaround
+profile, not a confirmed fix for the reported Windows termination.
+
+If it still exits, run the same profile with Ctrl+F5 (Start Without Debugging) and
+compare. If only F5 fails, test disabling Enable JavaScript debugging for ASP.NET
+(Chrome and Edge) under Tools → Options → Debugging → General, then restart the
+debug session. This changes browser-script debugging; C# server debugging remains
+separate. A successful comparison provides evidence; do not infer the cause from
+the generic process-exit code. Capture a managed exception/call stack or relevant
+Windows Application/.NET Runtime event if termination continues.
+
+References for this distinction:
+- [HTTPS port discovery](https://learn.microsoft.com/en-us/aspnet/core/security/enforcing-ssl?view=aspnetcore-10.0#port-configuration)
+- [Visual Studio browser-script debugging options](https://learn.microsoft.com/en-us/visualstudio/javascript/debug-nodejs?view=visualstudio#debug-client-side-script)
