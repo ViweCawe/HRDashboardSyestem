@@ -11,12 +11,14 @@ Internal HR reporting built with the existing Blazor Interactive Server applicat
 - Exact file/date reimports reuse the original batch; republishing it is a no-op.
 - HRReader/HRAdmin access policies. Registration alone grants no HR access.
 
-Hours and leave ingestion, Excel workbook parsing, dashboard charts and the remaining employee-profile modules are **not implemented yet**. Their models and SQL tables are included so subsequent features share the same foundation.
+Hours and leave ingestion, Excel workbook parsing and the remaining employee-profile modules are **not implemented yet**. Workforce filters, comparison cards and category charts are implemented. Their models and SQL tables are included so subsequent features share the same foundation.
 
 ## Test the Blazor import pages
 
+For a fresh isolated setup that intentionally selects HRDashboard2025/HrDashboardDev:
+
 ```bash
-bash scripts/setup-hr-database.sh
+bash scripts/setup-hr-database.sh --configure-connection
 bash scripts/setup-hr-access.sh
 dotnet run --project HrDashboard
 ```
@@ -35,9 +37,10 @@ bash scripts/setup-hr-database.sh
 ```
 
 This uses a separate named `HRDashboard2025` instance, runs the real SQL checks in
-`HrDashboardTests_Local`, then publishes `HrDashboardDev` and configures only
-`HrConnection` if the checks pass. It leaves the default LocalDB instance and
-Identity connection unchanged. It does not create or grant application user roles.
+`HrDashboardTests_Local`, then publishes `HrDashboardDev` if the checks pass.
+It preserves all app connection settings by default. `--checks-only` skips development
+publication; `--configure-connection` explicitly selects this named development
+database in user secrets. The default LocalDB instance and Identity remain unchanged. It does not create or grant application user roles.
 See [database setup](docs/database-next-steps.md) for the manual equivalent and
 validation limits. The original SSDT project can still be built/published in Visual Studio.
 
@@ -99,3 +102,9 @@ are separate steps. The local setup script configures only development LocalDB.
 See [IIS deployment and import troubleshooting](docs/iis-deployment.md), especially
 for HR-SQL-8146 (older stored-procedure parameters). The read-only
 `scripts/verify-hr-database.sql` checks the IIS target without reading employee data.
+
+If your existing HR database is `(localdb)\MSSQLLocalDB / HrDashboardDb`, keep
+HrConnection pointed there and publish DashboardDatabase to that same target. Use
+`bash scripts/setup-hr-database.sh --checks-only` to run disposable checks without
+publishing a different development database or changing the app connection.
+See the [source design review](docs/design-review.md) for alignment and remaining gaps.

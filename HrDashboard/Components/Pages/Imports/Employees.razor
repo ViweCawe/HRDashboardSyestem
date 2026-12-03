@@ -8,6 +8,7 @@
 @inject AuthenticationStateProvider Authentication
 @inject NavigationManager Navigation
 @inject HrErrorReporter Errors
+@inject ILogger<Employees> Logger
 
 <PageTitle>Import centre · HR Dashboard</PageTitle>
 <PageHeader Eyebrow="DATA MANAGEMENT" Title="Import centre" Description="Choose the document type and the date its data represents. Monthly employee snapshots preserve each reporting period." />
@@ -49,7 +50,15 @@ else { <div class="hr-table-wrap"><table class="hr-table"><thead><tr><th>File</t
     protected override Task OnInitializedAsync() => LoadRecentAsync();
     protected override void OnParametersSet() { if (OpenHistorical) isHistorical = true; }
     private void ChangeDocumentType() { file = null; if (databaseReady) error = null; isHistorical = false; }
-    private void ChooseFile(InputFileChangeEventArgs args) { if (busy || !databaseReady) return; file = args.FileCount == 1 ? args.File : null; error = null; }
+    private void ChooseFile(InputFileChangeEventArgs args)
+    {
+        // Selection is metadata only. Do not open the stream, parse or stage here.
+        Logger.LogInformation("HR employee file selection received. File count {FileCount}; database ready {DatabaseReady}; busy {Busy}", args.FileCount, databaseReady, busy);
+        if (busy || !databaseReady) return;
+        file = args.FileCount == 1 ? args.File : null;
+        error = null;
+        Logger.LogInformation("HR employee file selection complete. File selected {FileSelected}; awaiting explicit validation", file is not null);
+    }
     private async Task LoadRecentAsync()
     {
         if (loadingRecent) return;

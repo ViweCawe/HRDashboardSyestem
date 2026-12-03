@@ -90,6 +90,8 @@ public sealed class HrAccessTests
         private readonly HashSet<long> published = [];
         private readonly HashSet<long> deleted = [];
         public Exception? RecentFailure { get; set; }
+        public int StageCalls { get; private set; }
+        public int PublishCalls { get; private set; }
         public int DeletionCalls { get; private set; }
         public string? DeletionActor { get; private set; }
         public Task<IReadOnlyList<ImportBatch>> GetRecentAsync(CancellationToken cancellationToken = default, bool includeDeleted = false) => RecentFailure is not null ? Task.FromException<IReadOnlyList<ImportBatch>>(RecentFailure) : Task.FromResult<IReadOnlyList<ImportBatch>>([
@@ -99,7 +101,7 @@ public sealed class HrAccessTests
         ]);
         public Task<IReadOnlyList<ImportIssue>> GetIssuesAsync(long batchId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ImportIssue>>(batchId == 42 ? [new() { SourceRowNumber = 2, SourceField = "ID Number", RuleCode = "MissingIdentity", Message = "Supply a reliable person identifier.", Severity = "Error" }] : []);
         public Task<ImportBatch> StageAsync(string fileName, string fileHash, DateTime asOfDate, string importedBy, EmployeeImportPreview preview, CancellationToken cancellationToken = default, bool isHistorical = false)
-            => Task.FromResult(new ImportBatch { ImportBatchId = preview.Issues.Count > 0 ? 42 : 41, Status = preview.Issues.Count > 0 ? "Review" : "Staged" });
+        { StageCalls++; return Task.FromResult(new ImportBatch { ImportBatchId = preview.Issues.Count > 0 ? 42 : 41, Status = preview.Issues.Count > 0 ? "Review" : "Staged" }); }
         public Task<EmployeeImportBatchSummary?> GetBatchAsync(long batchId, CancellationToken cancellationToken = default) => Task.FromResult(batchId is 41 or 42 or 43 or 44 ? new EmployeeImportBatchSummary
         { ImportBatchId = batchId, FileName = "employee-export.csv", SourceAsOfDate = new DateTime(2026, 7, 31), Status = Status(batchId), RowCount = 1, ValidRowCount = batchId == 42 ? 0 : 1, InvalidRowCount = batchId == 42 ? 1 : 0, IssueCount = batchId == 42 ? 1 : 0, PublishedRowCount = Status(batchId) == "Published" ? 1 : 0 } : null);
         public Task<IReadOnlyList<EmployeeImportPreviewRow>> GetRowsAsync(long batchId, int offset = 0, int pageSize = 50, string? status = null, CancellationToken cancellationToken = default)
@@ -109,7 +111,7 @@ public sealed class HrAccessTests
             return Task.FromResult<IReadOnlyList<EmployeeImportPreviewRow>>([new() { SourceRowNumber = 2, EmployeeCode = "EX002", DisplayName = batchId == 44 ? "<img src=x onerror=alert(1)>" : "Alex Example", DateEngagedText = "01/02/2026", CompanyName = "Demonstration Company", DepartmentName = "Operations", JobTitleName = "Supervisor", ValidationStatus = rowStatus }]);
         }
         public Task<ImportDashboardSummary> GetDashboardAsync(CancellationToken cancellationToken = default) => Task.FromResult(new ImportDashboardSummary { EmployeeRecords = 2, PublishedImports = 1, NeedsReview = 1, ReadyToPublish = 1, LatestSnapshotDate = new(2026, 7, 31) });
-        public Task PublishAsync(long batchId, CancellationToken cancellationToken = default) { published.Add(batchId); return Task.CompletedTask; }
+        public Task PublishAsync(long batchId, CancellationToken cancellationToken = default) { PublishCalls++; published.Add(batchId); return Task.CompletedTask; }
         public Task SetDeletedAsync(long batchId, bool isDeleted, string actor, CancellationToken cancellationToken = default) { DeletionCalls++; DeletionActor = actor; if (isDeleted) deleted.Add(batchId); else deleted.Remove(batchId); return Task.CompletedTask; }
         private string Status(long id) => deleted.Contains(id) ? "Deleted" : id == 42 ? "Review" : id == 43 || published.Contains(id) ? "Published" : "Staged";
     }

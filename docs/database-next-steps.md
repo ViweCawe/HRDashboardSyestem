@@ -28,7 +28,8 @@ The script:
 5. Runs the real Dapper/stored-procedure checks with synthetic records. A failure
    stops the script before development publication or connection configuration.
 6. Saves another deployment script and publishes the schema to HrDashboardDev.
-7. Sets ConnectionStrings:HrConnection in this application's local user secrets.
+7. Preserves app connection settings by default. Only `--configure-connection`
+   sets ConnectionStrings:HrConnection to this named development target.
 
 The server and database names are fixed to local development/test targets. Possible
 data-loss blocking stays enabled, and objects outside the project are not dropped.
@@ -65,7 +66,7 @@ explicitly disabled so `/Action:Publish` is passed correctly on Windows.
 
 ## Connect the application
 
-The HR connection after successful setup is:
+The optional HR connection selected by `--configure-connection` is:
 
 ```text
 Server=(localdb)\HRDashboard2025;Database=HrDashboardDev;Trusted_Connection=True;Encrypt=True;TrustServerCertificate=True
@@ -99,3 +100,15 @@ that the instance exists. Version output is captured from both stdout and stderr
 If inspection fails or the engine cannot be confirmed as 17.x, the actual output
 is displayed and setup stops before publication. An existing instance is never
 deleted or automatically upgraded to bypass a version mismatch.
+
+## Preserve an existing HR database
+
+The selected working target is `(localdb)\MSSQLLocalDB / HrDashboardDb`. Keep
+HrConnection configured for that target and publish the complete SQL project there
+through the existing deployment workflow. Running setup no longer changes that
+connection unless --configure-connection is explicitly requested.
+
+Use `bash scripts/setup-hr-database.sh --checks-only` to compile and run the disposable
+SQL checks without publishing HrDashboardDev or changing any app connection. This
+mode still creates/uses only the dedicated test instance/database and synthetic
+fixtures; it does not validate or migrate the working HR database itself.

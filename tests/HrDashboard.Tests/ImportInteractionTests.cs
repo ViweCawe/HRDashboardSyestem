@@ -325,6 +325,38 @@ public sealed class ImportInteractionTests : BunitContext
                 _ => new JSException("Private failure details") };
     }
 
+    [Theory]
+    [InlineData("selected.csv", 100)]
+    [InlineData("selected.xlsx", 100)]
+    [InlineData("large.csv", 6291456)]
+    public async Task SelectingAFileOnlyUpdatesMetadataWithoutReadingOrWriting(string name, long size)
+    {
+        var fixture = (HrAccessTests.FixtureImportRepository)Services.GetRequiredService<IEmployeeImportRepository>();
+        var page = Render<UploadPage>();
+        page.Find("#source-date").Change("2026-07-31");
+        var originalUri = Services.GetRequiredService<NavigationManager>().Uri;
+        var selected = new MetadataOnlyBrowserFile(name, size);
+        await page.InvokeAsync(() => page.FindComponent<InputFile>().Instance.OnChange.InvokeAsync(new InputFileChangeEventArgs([selected])));
+        Assert.Contains(name, page.Markup);
+        Assert.False(ValidateButton(page).HasAttribute("disabled"));
+        Assert.Equal(0, selected.ReadAttempts);
+        Assert.Equal(0, fixture.StageCalls);
+        Assert.Equal(0, fixture.PublishCalls);
+        Assert.Equal(originalUri, Services.GetRequiredService<NavigationManager>().Uri);
+        Assert.DoesNotContain("HR-REQUEST", page.Markup);
+    }
+
+    private sealed class MetadataOnlyBrowserFile(string name, long size) : IBrowserFile
+    {
+        public int ReadAttempts { get; private set; }
+        public string Name => name;
+        public DateTimeOffset LastModified => DateTimeOffset.UtcNow;
+        public long Size => size;
+        public string ContentType => "application/octet-stream";
+        public Stream OpenReadStream(long maxAllowedSize = 512000, CancellationToken cancellationToken = default)
+        { ReadAttempts++; throw new InvalidOperationException("Selection must not read file contents."); }
+    }
+
     private static AngleSharp.Dom.IElement ValidateButton(IRenderedComponent<UploadPage> page)
         => page.FindAll("button").Single(b => b.TextContent.Contains("Validate file"));
 

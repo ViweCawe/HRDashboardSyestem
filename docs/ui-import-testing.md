@@ -193,3 +193,19 @@ the actual IIS HrConnection database with the complete matching SQL project; the
 development setup script does not publish to IIS. See iis-deployment.md for the
 read-only contract check and production log collection. Confirmed process exits
 require server logs; a SQL list error alone does not diagnose an IIS crash.
+
+## Selecting a file before validation
+
+Selection must only display its filename/size and enable Validate when a source
+date is present. It must not read contents, stage rows or publish. This also applies
+to an Excel-named or oversized file; their actionable validation errors occur when
+Validate is pressed. The file picker’s CSV accept filter is guidance, not validation.
+
+Visual Studio Output now includes HR employee file selection received/complete
+markers with no filenames/content. If the app stops, capture the exception/exit code
+and whether these markers appeared. Paused debugging, a disconnected circuit and
+a terminated worker process require different fixes. See design-review.md.
+
+For the selected MSSQLLocalDB/HrDashboardDb target, run disposable SQL validation
+with `bash scripts/setup-hr-database.sh --checks-only`; keep app connection settings
+unchanged and publish the HR schema separately to the working database.

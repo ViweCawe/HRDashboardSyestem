@@ -9,7 +9,8 @@ database from the one updated locally. Publishing application files does not dep
 the SQL project.
 
 The local setup script updates only `(localdb)\\HRDashboard2025 / HrDashboardDev`
-and saves HrConnection to the developer's user secrets. That does not configure an
+and preserves existing app connection settings by default. Only the explicit
+`--configure-connection` mode selects that target in user secrets. That does not configure an
 IIS Production application. Check the deployed site's HrConnection using its
 configuration provider/environment, including `ConnectionStrings__HrConnection`.
 Environment settings can override JSON settings. Do not change DefaultConnection
@@ -30,12 +31,17 @@ Verify the real target version before generating a deployment plan.
 
 ## Confirmed local target and IIS Express
 
-For `(localdb)\\HRDashboard2025 / HrDashboardDev` under the same Windows user,
-stop the app, pull the matching source, then run `bash scripts/setup-hr-database.sh`.
-That script updates this development database and validates the disposable database
-first. Restart the IIS Express profile in Visual Studio afterward. The repository
-now includes an IIS Express launch profile; `dotnet run --launch-profile http` runs
-Kestrel instead and does not restart IIS Express.
+The selected working target is `(localdb)\MSSQLLocalDB / HrDashboardDb`.
+Keep HrConnection pointed there, and publish the current DashboardDatabase project
+to the same server/database. To run synthetic SQL checks separately, use
+`bash scripts/setup-hr-database.sh --checks-only`; this preserves the working
+connection and skips publishing the other development database. The default setup
+mode still publishes HrDashboardDev but no longer changes connection settings.
+Only use --configure-connection if intentionally selecting that other database.
+
+Restart the IIS Express profile in Visual Studio after app/configuration updates.
+The repository includes an IIS Express launch profile; `dotnet run --launch-profile
+http` runs Kestrel instead and does not restart IIS Express.
 
 A full IIS app pool runs under its configured identity. LocalDB instances are
 user-scoped, so a matching connection-string name alone does not establish that a

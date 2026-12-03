@@ -38,7 +38,7 @@ sys.exit(0)
 
 
 class DatabaseSetupTests(unittest.TestCase):
-    def run_setup(self, **settings):
+    def run_setup(self, arguments=(), **settings):
         with tempfile.TemporaryDirectory(prefix='hr-db-script-') as folder:
             root = Path(folder)
             (root / 'scripts').mkdir()
@@ -53,12 +53,12 @@ class DatabaseSetupTests(unittest.TestCase):
             env = dict(os.environ, PATH=str(binary) + os.pathsep + os.environ['PATH'],
                        HR_MOCK_LOG=str(log), HR_MOCK_STATE=str(root / 'created'))
             env.update(settings)
-            result = subprocess.run(['bash', 'scripts/setup-hr-database.sh'], cwd=root,
+            result = subprocess.run(['bash', 'scripts/setup-hr-database.sh', *arguments], cwd=root,
                                     env=env, text=True, capture_output=True)
-            calls = [json.loads(line) for line in log.read_text().splitlines()]
+            calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
             return result, calls
 
-    def test_success_uses_named_instance_and_configures_only_hr_connection(self):
+    def test_default_publishes_named_databases_without_replacing_the_app_connection(self):
         result, calls = self.run_setup()
         self.assertEqual(result.returncode, 0, result.stderr)
         publish = [c for c in calls if '/Action:Publish' in c['args']]
@@ -70,12 +70,37 @@ class DatabaseSetupTests(unittest.TestCase):
             self.assertIn('/p:DropObjectsNotInSource=False', call['args'])
             self.assertTrue(any(r'Server=(localdb)\HRDashboard2025;' in a for a in call['args']))
         configure = [c for c in calls if c['args'][:2] == ['user-secrets', 'set']]
-        self.assertEqual(len(configure), 1)
-        self.assertEqual(configure[0]['args'][2], 'ConnectionStrings:HrConnection')
+        self.assertEqual(len(configure), 0)
+        self.assertIn('HrConnection was preserved', result.stdout)
         self.assertNotIn('MSSQLLocalDB', json.dumps(calls))
         run_check = next(c for c in calls if c['args'] and c['args'][0] == 'run')
         self.assertIn(r'Server=(localdb)\HRDashboard2025;', run_check['testConnection'])
         self.assertIn('Database=HrDashboardTests_Local;', run_check['testConnection'])
+
+    def test_connection_configuration_requires_explicit_opt_in(self):
+        result, calls = self.run_setup(arguments=['--configure-connection'])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        configure = [c for c in calls if c['args'][:2] == ['user-secrets', 'set']]
+        self.assertEqual(len(configure), 1)
+        self.assertEqual(configure[0]['args'][2], 'ConnectionStrings:HrConnection')
+        self.assertIn('Database=HrDashboardDev;', configure[0]['args'][3])
+        self.assertNotIn('DefaultConnection', json.dumps(configure))
+
+    def test_checks_only_never_publishes_development_or_changes_configuration(self):
+        result, calls = self.run_setup(arguments=['--checks-only'])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        publish = [c for c in calls if '/Action:Publish' in c['args']]
+        self.assertEqual(len(publish), 1)
+        self.assertTrue(any('Database=HrDashboardTests_Local;' in a for a in publish[0]['args']))
+        self.assertFalse(any('Database=HrDashboardDev;' in a for c in calls for a in c['args']))
+        self.assertFalse(any(c['args'][:2] == ['user-secrets', 'set'] for c in calls))
+        self.assertIn('Checks only', result.stdout)
+
+    def test_invalid_or_conflicting_modes_stop_before_running_tools(self):
+        for arguments in [['--unknown'], ['--checks-only', '--configure-connection']]:
+            result, calls = self.run_setup(arguments=arguments)
+            self.assertEqual(result.returncode, 2)
+            self.assertEqual(calls, [])
 
     def test_missing_named_instance_is_created_with_version_17(self):
         result, calls = self.run_setup(HR_MOCK_HAS_INSTANCE='0')
