@@ -11,6 +11,7 @@ public static class FinancialYear
         var previous = month == DateTime.MinValue ? month : month.AddDays(-1);
         return previous >= Start(date) ? previous : Start(date);
     }
+
     public static string Label(DateTime date)
     {
         var start = Start(date);

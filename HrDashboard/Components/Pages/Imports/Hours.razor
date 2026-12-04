@@ -1,0 +1,272 @@
+@page "/imports/hours"
+@attribute [Authorize(Policy = HrPolicies.Import)]
+@rendermode InteractiveServer
+@using System.Security.Claims
+@inject IHoursImportRepository Imports
+@inject HoursImportService ImportService
+@inject AuthenticationStateProvider Authentication
+@inject IAuthorizationService Authorization
+@inject NavigationManager Navigation
+@inject HrErrorReporter Errors
+
+<PageTitle>Hours imports · HR Dashboard</PageTitle>
+<PageHeader Title="Import hours" Description="Import a Sage hours export and link it to existing employee engagements." />
+<MessageBanner Message="@error" Tone="error" />
+<section class="hr-panel">
+    <div class="hr-panel-body hr-field">
+        <label for="document-type">Document type</label>
+        <select id="document-type" class="form-select" value="Hours" @onchange="ChangeDocumentType" disabled="@busy">
+            <option value="Employees">Employee list snapshot</option>
+            <option value="Hours">Hours</option>
+            <option disabled>Leave balances — Coming next</option>
+        </select>
+    </div>
+</section>
+<div class="hr-two-col">
+    <section class="hr-panel">
+        <div class="hr-panel-header">
+            <div>
+                <h2>Hours export settings</h2>
+                <p>Choose the actual source period and format. Values are never guessed.</p>
+            </div>
+        </div>
+        <div class="hr-panel-body">
+            <div class="hr-form-grid">
+                <div class="hr-field">
+                    <label for="hours-layout">Export layout</label>
+                    <select id="hours-layout" class="form-select" @bind="layout" disabled="@busy">
+                        <option value="">Choose a layout</option>
+                        <option value="Clocking">Clocking / contract hours</option>
+                        <option value="Salaried">Salaried hours</option>
+                    </select>
+                </div>
+                <div class="hr-field">
+                    <label for="hours-format">Quantity format</label>
+                    <select id="hours-format" class="form-select" @bind="hoursFormat" disabled="@busy">
+                        <option value="">Choose the source format</option>
+                        <option value="HoursMinutes">H.MM — hours and minutes</option>
+                        <option value="DecimalHours">Decimal hours</option>
+                    </select>
+                </div>
+                <div class="hr-field">
+                    <label for="hours-period-start">Period start</label>
+                    <InputDate id="hours-period-start" class="form-control" @bind-Value="periodStart" disabled="@busy" />
+                </div>
+                <div class="hr-field">
+                    <label for="hours-period-end">Period end</label>
+                    <InputDate id="hours-period-end" class="form-control" @bind-Value="periodEnd" disabled="@busy" />
+                </div>
+                <div class="hr-field">
+                    <label for="hours-delimiter">CSV delimiter</label>
+                    <select id="hours-delimiter" class="form-select" @bind="delimiter" disabled="@busy">
+                        <option value=",">Comma (,)</option>
+                        <option value=";">Semicolon (;)</option>
+                    </select>
+                </div>
+            </div>
+            <p class="hr-small">
+                H.MM: 138.02 = 138 hours 2 minutes; 149.3 = 149 hours 30 minutes.
+                Decimal hours: 0.53 = 31.8 minutes. An H.MM minute part must be below 60.
+            </p>
+            <div class="hr-upload-box">
+                <label for="hours-file">Hours CSV file</label>
+                <InputFile
+                    id="hours-file"
+                    class="form-control"
+                    accept=".csv"
+                    OnChange="ChooseFile"
+                    @key="fileInputVersion"
+                    disabled="@(busy || !databaseReady)" />
+                @if (file is not null)
+                {
+                    <p>@file.Name · @((file.Size / 1024d).ToString("N1")) KB</p>
+                }
+                <p>UTF-8 CSV · Up to 5 MB · Maximum 20,000 employee rows</p>
+            </div>
+            <div class="hr-form-footer">
+                <small>Selection does not read or import the file. Review the employee links before publishing.</small>
+                <button id="validate-hours" class="btn btn-primary" disabled="@(!CanValidate)" @onclick="StageAsync">
+                    @(busy ? "Validating…" : "Validate hours")
+                </button>
+            </div>
+        </div>
+    </section>
+    <aside class="hr-note-card">
+        <h3>How hours connect to employees</h3>
+        <p>Import the employee list first. The employee code and source dates must match one existing engagement.</p>
+        <p>If a code was recycled within the period, include Date Engaged or dated Work Date rows to identify the right engagement.</p>
+        <p>Normal, overtime, Sunday and PPH quantities stay separate. A premium quantity is not automatically treated as worked time.</p>
+        @if (layout is HoursImportContract.Clocking or HoursImportContract.Salaried)
+        {
+            <h3>Required columns</h3>
+            <p>Employee Code (or EmployeeCode), @string.Join(", ", HoursImportContract.Columns(layout).Select(column => column.Header))</p>
+        }
+        <p>Optional: Date Engaged and Work Date. Without Work Date, each row is a total for the chosen period.</p>
+        <a href="examples/hours-clocking.csv" download>Download clocking example</a>
+        <br />
+        <a href="examples/hours-salaried.csv" download>Download salaried example</a>
+    </aside>
+</div>
+<section class="hr-panel">
+    <div class="hr-panel-header">
+        <div>
+            <h2>Recent hours imports</h2>
+            <label>
+                <InputCheckbox @bind-Value="includeDeleted" @bind-Value:after="LoadRecentAsync" disabled="@busy" />
+                Show deleted imports
+            </label>
+        </div>
+        <button class="btn btn-link" disabled="@(busy || loading)" @onclick="LoadRecentAsync">Refresh</button>
+    </div>
+    @if (!databaseReady)
+    {
+        <div class="hr-panel-body">
+            <p>@(loading ? "Checking hours imports…" : "Hours imports are unavailable. Update the connected HR database, then refresh.")</p>
+        </div>
+    }
+    else if (batches.Count == 0)
+    {
+        <EmptyState Title="No hours imports yet" Description="Select a layout, format and period, then validate your export." />
+    }
+    else
+    {
+        <div class="hr-table-wrap">
+            <table class="hr-table">
+                <thead>
+                    <tr><th>File</th><th>Period</th><th>Layout</th><th>Records</th><th>Status</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var batch in batches)
+                    {
+                        <tr>
+                            <td><a href="@($"imports/hours/{batch.ImportBatchId}")">@batch.FileName</a></td>
+                            <td>@batch.PeriodStart.ToString("dd MMM yyyy") – @batch.PeriodEnd.ToString("dd MMM yyyy")</td>
+                            <td>@batch.HoursLayout</td>
+                            <td>@batch.RowCount</td>
+                            <td><StatusBadge Status="@batch.Status" /></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+@code
+{
+    private string layout = "";
+    private string hoursFormat = "";
+    private string delimiter = ",";
+    private DateTime? periodStart;
+    private DateTime? periodEnd;
+    private IBrowserFile? file;
+    private int fileInputVersion;
+    private bool busy, loading, databaseReady, includeDeleted;
+    private string? error;
+    private IReadOnlyList<HoursImportBatchSummary> batches = [];
+
+    private bool CanValidate => !busy && databaseReady && file is not null
+        && periodStart is not null && periodEnd is not null
+        && layout.Length > 0 && hoursFormat.Length > 0;
+
+    protected override Task OnInitializedAsync() => LoadRecentAsync();
+
+    private void ChangeDocumentType(ChangeEventArgs args)
+    {
+        if (args.Value?.ToString() == "Employees")
+        {
+            Navigation.NavigateTo("imports");
+        }
+    }
+
+    private void ChooseFile(InputFileChangeEventArgs args)
+    {
+        if (!busy && databaseReady)
+        {
+            file = args.FileCount == 1 ? args.File : null;
+            error = null;
+        }
+    }
+
+    private async Task LoadRecentAsync()
+    {
+        if (loading)
+        {
+            return;
+        }
+
+        loading = true;
+        databaseReady = false;
+        error = null;
+        try
+        {
+            batches = await Imports.GetRecentAsync(includeDeleted);
+            databaseReady = true;
+        }
+        catch (Exception exception) when (exception is System.Data.Common.DbException or InvalidOperationException)
+        {
+            batches = [];
+            error = Errors.Report(exception, "Load hours imports");
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task StageAsync()
+    {
+        if (!CanValidate)
+        {
+            return;
+        }
+
+        var selectedFile = file!;
+        var options = new HoursImportOptions(periodStart!.Value, periodEnd!.Value, layout, hoursFormat);
+        var selectedDelimiter = delimiter;
+        busy = true;
+        error = null;
+        try
+        {
+            var user = (await Authentication.GetAuthenticationStateAsync()).User;
+            if (!(await Authorization.AuthorizeAsync(user, HrPolicies.Import)).Succeeded)
+            {
+                throw new InvalidOperationException("HR administrator access is required.");
+            }
+
+            var actor = user.FindFirstValue(ClaimTypes.NameIdentifier)
+                ?? throw new InvalidOperationException("Sign in before importing hours.");
+            if (selectedFile.Size > HoursImportService.MaxFileSize)
+            {
+                throw new InvalidDataException("Choose a CSV smaller than 5 MB.");
+            }
+
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            await using var stream = selectedFile.OpenReadStream(HoursImportService.MaxFileSize, timeout.Token);
+            var batch = await ImportService.StageAsync(stream, selectedFile.Name, options, actor, selectedDelimiter, timeout.Token);
+            Navigation.NavigateTo($"imports/hours/{batch.ImportBatchId}");
+        }
+        catch (InvalidDataException exception)
+        {
+            error = exception.Message;
+        }
+        catch (Microsoft.Data.SqlClient.SqlException exception) when (exception.Number == 50001)
+        {
+            error = exception.Message;
+        }
+        catch (Exception exception) when (exception is TimeoutException or OperationCanceledException or JSException)
+        {
+            file = null;
+            fileInputVersion++;
+            error = Errors.Report(exception, "Read and stage hours file");
+        }
+        catch (Exception exception) when (exception is System.Data.Common.DbException or InvalidOperationException or IOException)
+        {
+            error = Errors.Report(exception, "Validate hours file");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

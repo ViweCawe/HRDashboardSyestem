@@ -9,6 +9,8 @@ public sealed class ImportBatch
     public string FileHash { get; set; } = string.Empty;
     public DateTime SourceAsOfDate { get; set; }
     public int? ReportingPeriodId { get; set; }
+    public string? HoursLayout { get; set; }
+    public string? HoursFormat { get; set; }
     public DateTime ImportedOn { get; set; }
     public string ImportedBy { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;

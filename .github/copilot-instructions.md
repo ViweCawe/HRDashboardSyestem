@@ -2,6 +2,8 @@
 
 - Preserve the existing three projects and feature folders. Read docs/architecture.md and the relevant import/database contract before changing behaviour.
 - Use Dapper and named SQL stored procedures for HR data. Existing EF Core is for Identity only.
+- Follow .editorconfig: four-space C#/Razor/SQL indentation, expanded blocks and readable markup rather than whole sections on one line. Preserve logic when formatting.
+- Run bash scripts/check-code-quality.sh before delivery. Resolve complete merge conflicts; never commit conflict markers or blindly retain both conflicting implementations.
 - Keep business rules and import orchestration in ClassLibrary, not Razor components. Use feature-specific interfaces and constructor injection.
 - PersonId identifies a person; EmploymentId identifies an engagement. Re-employment gets a new EmployeeCode. Employee codes may also be recycled for a different person and are never person primary keys.
 - HR validates passports. Accept supplied passport text without issuing-country or document-format validation; preserve case, leading zeros and punctuation. Country is optional metadata and N/A remains an unused-field marker. Ambiguous person bindings must not silently merge people.
@@ -11,6 +13,8 @@
 - Default reporting/history to the July-start financial year, retaining older snapshots and explicit earlier date/year selection. Historical files without IDs/DOB bind existing EmployeeCode + DateEngaged only; never blank master DOB.
 - Keep the working HrConnection target; setup --checks-only uses a separate disposable DB. Legacy schema changes require the reviewed migration before SQL project publication (docs/single-company-upgrade.md).
 - Keep source snapshots, raw staging data, validation issues and batch lineage. An exact file/date reimport must not duplicate data.
+- Hours imports require an explicit Clocking/Salaried layout, H.MM/DecimalHours format and start/end period. Preserve original quantities and decimal minutes; do not infer payroll basis or sum premiums as worked hours.
+- Match hours to existing EmploymentId using code plus work/period dates (and optional Date Engaged). Unknown/ambiguous bindings require review. Prevent overlapping/doubled facts, including retained deleted imports. Never create employees from hours.
 - Do not infer employment type, hours format, leave units or Taken basis without the agreed source mapping.
 - Authorise HR pages by the existing policies. Never commit actual HR records, IDs, credentials or exports.
 - Build HrDashboard, run the tests and compile SQL after relevant changes. Database behaviour checks require an explicitly configured disposable database.

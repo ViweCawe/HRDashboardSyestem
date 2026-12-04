@@ -14,27 +14,34 @@ public sealed class DevelopmentAdminProvisionerTests
     private const string Email = "local-admin@example.test";
     private const string Password = "LocalTest!42";
 
-    [Fact] public async Task CreatesAConfirmedAdministratorWithTheChosenPassword()
+    [Fact]
+    public async Task CreatesAConfirmedAdministratorWithTheChosenPassword()
     {
         await using var provider = Services("Development");
         await using var scope = provider.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<DevelopmentAdminProvisioner>().ProvisionAsync(Email, Password);
         var manager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var user = await manager.FindByEmailAsync(Email);
-        Assert.NotNull(user); Assert.True(user.EmailConfirmed);
+        Assert.NotNull(user);
+        Assert.True(user.EmailConfirmed);
         Assert.True(await manager.CheckPasswordAsync(user, Password));
         Assert.True(await manager.IsInRoleAsync(user, "HRAdmin"));
     }
-    [Fact] public async Task RepeatedSetupKeepsTheSameAccountAndRole()
+    [Fact]
+    public async Task RepeatedSetupKeepsTheSameAccountAndRole()
     {
         await using var provider = Services("Development");
         await using var scope = provider.CreateAsyncScope();
         var setup = scope.ServiceProvider.GetRequiredService<DevelopmentAdminProvisioner>();
-        await setup.ProvisionAsync(Email, Password); await setup.ProvisionAsync(Email, Password);
+        await setup.ProvisionAsync(Email, Password);
+        await setup.ProvisionAsync(Email, Password);
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        Assert.Equal(1, await db.Users.CountAsync()); Assert.Equal(1, await db.UserRoles.CountAsync());
+        Assert.Equal(1, await db.Users.CountAsync());
+        Assert.Equal(1, await db.UserRoles.CountAsync());
     }
-    [Theory] [InlineData("Production")] [InlineData("Staging")]
+    [Theory]
+    [InlineData("Production")]
+    [InlineData("Staging")]
     public async Task CannotProvisionOutsideDevelopment(string environment)
     {
         await using var provider = Services(environment);
@@ -42,23 +49,31 @@ public sealed class DevelopmentAdminProvisionerTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => scope.ServiceProvider.GetRequiredService<DevelopmentAdminProvisioner>().ProvisionAsync(Email, Password));
         Assert.Empty(await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().Users.ToListAsync());
     }
-    [Fact] public async Task ExistingAccountRequiresItsActualPasswordBeforeGrantingAccess()
+    [Fact]
+    public async Task ExistingAccountRequiresItsActualPasswordBeforeGrantingAccess()
     {
         await using var provider = Services("Development");
         await using var scope = provider.CreateAsyncScope();
         var manager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-        var user = new ApplicationUser { UserName = Email, Email = Email };
+        var user = new ApplicationUser
+        {
+            UserName = Email,
+            Email = Email
+        };
         Assert.True((await manager.CreateAsync(user, Password)).Succeeded);
         await Assert.ThrowsAsync<InvalidOperationException>(() => scope.ServiceProvider.GetRequiredService<DevelopmentAdminProvisioner>().ProvisionAsync(Email, "WrongPassword!52"));
-        Assert.False(await manager.IsInRoleAsync(user, "HRAdmin")); Assert.False(user.EmailConfirmed);
+        Assert.False(await manager.IsInRoleAsync(user, "HRAdmin"));
+        Assert.False(user.EmailConfirmed);
     }
-    [Fact] public async Task RejectsAnInvalidEmailBeforeCreatingAnAccount()
+    [Fact]
+    public async Task RejectsAnInvalidEmailBeforeCreatingAnAccount()
     {
         await using var provider = Services("Development");
         await using var scope = provider.CreateAsyncScope();
         await Assert.ThrowsAsync<ArgumentException>(() => scope.ServiceProvider.GetRequiredService<DevelopmentAdminProvisioner>().ProvisionAsync("not-an-email", Password));
         Assert.Empty(await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().Users.ToListAsync());
     }
+
     private static ServiceProvider Services(string environment)
     {
         var services = new ServiceCollection();
@@ -69,6 +84,7 @@ public sealed class DevelopmentAdminProvisionerTests
         services.AddScoped<DevelopmentAdminProvisioner>();
         return services.BuildServiceProvider();
     }
+
     private sealed class TestEnvironment : IHostEnvironment
     {
         public string EnvironmentName { get; set; } = "Development";

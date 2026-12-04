@@ -17,7 +17,7 @@ Keep the user's existing feature grouping:
 | --- | --- |
 | PeoplAndEmployment | Person and engagement models, history queries and employee repositories. Existing folder spelling is retained. |
 | ImportAndStaging | Staging/batch models, CSV parsing, validation, orchestration and import repositories. |
-| HoursAndLeave | Period, hours, leave-balance and category models; ingestion follows later. |
+| HoursAndLeave | Period/hours/leave models and the hours read repository; hours ingestion uses ImportAndStaging. |
 | ReferenceData | Source-code lookup models. |
 | DataAccess | SQL connection creation and its interface. |
 
@@ -34,7 +34,7 @@ Implement small end-to-end slices. Keep changes on feature branches and inspect 
 1. Run the database behaviour checks and HR's real export contract against an authorised development database.
 2. Same-date corrections still require a reviewed workflow. Explicit historical imports now link existing engagements without changing current person/engagement details; confirmed movement predecessor changes remain blocked for HR review.
 3. Confirm permanent/contract/learnership mappings and add maintained reference mappings rather than guessing from company-rule text.
-4. Implement hours import after confirming H.MM/decimal formatting and whether each category represents worked hours or paid premiums.
+4. Hours import supports explicit layout/format/period selection; confirm work/pay basis and cost-centre allocation before adding derived hours metrics.
 5. Implement leave-balance import after confirming units and the period/YTD/cycle meaning of Taken.
 6. Workforce filters, comparisons and category charts are implemented; validate the actual source labels and complete employee populations with HR. See workforce-reporting.md.
 7. Add the remaining profile/ER modules separately.
@@ -65,9 +65,9 @@ to Development, never a public route or automatic first-user grant.
 ## Monthly employee history
 
 The import centre at `/imports` (with `/imports/employees` retained) separates
-Employee Snapshot, Leave and Hours in its document dropdown. Only employee
-ingestion is currently enabled: hours/leave stay explicitly pending their source
-mappings. An upload cannot be staged through an unsupported source selection.
+Employee Snapshot, Leave and Hours in its document dropdown. Employee and Hours ingestion use separate readers, services, staging procedures
+and review routes. Leave remains disabled pending its source mapping. An upload
+cannot be staged through an unsupported source selection.
 The snapshot as-of date has no default and must be chosen explicitly.
 
 Historical mode is persisted on ImportBatch and may be changed only before
@@ -118,3 +118,36 @@ New maps to Active while raw source evidence remains intact. Unknown statuses ne
 HR mapping. Reporting defaults to the July-start financial year; older data is
 retained and explicitly selectable. See [upgrade instructions](single-company-upgrade.md)
 before deploying this schema over the legacy database.
+
+## Code readability
+
+Follow `.editorconfig`: four-space C#/Razor/SQL indentation and consistent LF source
+line endings. Use one statement per line, expand executable blocks, keep ordinary
+auto-properties compact, and separate methods with a blank line. Expand nested
+Razor sections and control flow; short text elements may stay on one line. Wrap
+long component attributes and method argument lists where it improves scanning.
+Keep domain/import rules in ClassLibrary and UI handlers in their feature page.
+
+Run `bash scripts/format-code.sh` for authored C# whitespace formatting, or add
+`--check` to verify without edits. The formatter intentionally excludes generated
+Identity migrations and account-template files. For Razor markup, use Visual Studio
+**Format Document** (Ctrl+K, Ctrl+D) and inspect the diff; the C# CLI does not format
+Razor markup. SQL cleanup must preserve comments, literals and query behaviour.
+
+`bash scripts/check-code-quality.sh` rejects unmerged files, conflict markers in
+tracked/untracked source, and staged/unstaged whitespace errors. The complete
+`bash scripts/verify-phase-one.sh` includes that check and C# format verification
+before builds/tests. Resolve merge conflicts by combining the intended changes;
+never remove only the marker lines or automatically accept both implementations.
+
+## Hours ingestion
+
+HoursCsvReader and HoursImportService use the existing feature folders. The hours
+repository stages source evidence, validates date-aware engagement links and
+publishes in one SQL transaction. EmploymentId is the fact FK; employee codes and
+optional engagement/work dates resolve candidates without creating people.
+MinutesQuantity is decimal(18,4); original SourceQuantity and SourceStagingRowId
+preserve precision/lineage. Clocking/salaried columns remain separate source-reported
+categories; no worked-time or premium-rate inference is made. Hours have their own
+review/recheck/remove/restore UI and a paged component on employee profiles. See
+[hours-import.md](hours-import.md) for contracts, overlap guards and deployment.

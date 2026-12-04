@@ -20,7 +20,7 @@ it does not migrate the working database or change its connection.
 - Exact file/date reimports reuse the original batch; republishing it is a no-op.
 - HRReader/HRAdmin access policies. Registration alone grants no HR access.
 
-Hours and leave ingestion, Excel workbook parsing and the remaining employee-profile modules are **not implemented yet**. Workforce filters, comparison cards and category charts are implemented. Their models and SQL tables are included so subsequent features share the same foundation.
+Hours CSV imports now support clocking and salaried exports, explicit periods/formats and employee-profile links. Leave ingestion, direct Excel parsing and the remaining profile modules are **not implemented yet**. Workforce filters, comparison cards and category charts are implemented. Their models and SQL tables are included so subsequent features share the same foundation.
 
 ## Test the Blazor import pages
 
@@ -94,8 +94,7 @@ Monthly employee snapshots: choose the source as-of date explicitly in Import
 centre. Historical mode can backfill older files without ID columns by linking
 existing code/engagement-date records. The overview compares imported
 monthly statuses. See docs/ui-import-testing.md for the baseline-first workflow
-and its coverage limits. Leave/Hours appear in the document dropdown but remain
-disabled pending their agreed source mappings.
+and its coverage limits. Hours has its own import/review workflow. Leave remains disabled pending its source mapping.
 
 ### Workforce view and import removal
 
@@ -117,3 +116,20 @@ HrConnection pointed there and publish DashboardDatabase to that same target. Us
 `bash scripts/setup-hr-database.sh --checks-only` to run disposable checks without
 publishing a different development database or changing the app connection.
 See the [source design review](docs/design-review.md) for alignment and remaining gaps.
+
+### Formatting and source checks
+
+Use `bash scripts/format-code.sh` to format authored C#, and
+`bash scripts/format-code.sh --check` to check formatting without changes. Visual
+Studio reads `.editorconfig`; use Ctrl+K, Ctrl+D for Razor document formatting.
+`bash scripts/verify-phase-one.sh` checks unresolved conflicts/markers and formatting
+before building/testing. Local merge conflicts must be resolved before pulling
+further updates; repository formatting cannot resolve unseen local edits.
+
+### Hours import
+
+Choose Hours in Import centre, select the clocking/salaried layout, H.MM/decimal
+format and reporting period, then validate and review employee links before
+publishing. Published quantities appear under Hours history on the linked employee
+engagement. Publish the matching SQL project to your existing HrConnection database
+before using these pages. See [hours import and deployment](docs/hours-import.md).

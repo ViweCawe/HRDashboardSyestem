@@ -63,6 +63,7 @@
     <Folder Include="StoredProcedures" />
     <Folder Include="StoredProcedures\Employees" />
     <Folder Include="StoredProcedures\Imports" />
+    <Folder Include="StoredProcedures\Hours" />
     <Folder Include="Tables" />
     <Folder Include="Tables\HoursAndLeave" />
     <Folder Include="Tables\ImportAndStaging" />
@@ -72,6 +73,7 @@
   <ItemGroup>
     <PostDeploy Include="Scripts\PostDeployment.sql" />
     <None Include="Migrations\001_SingleCompany.sql" />
+    <None Include="Migrations\002_HoursPrecision.sql" />
     <Build Include="Schemas\hr.sql" />
     <Build Include="Functions\EmployeeWorkforceAt.sql" />
     <Build Include="StoredProcedures\Employees\spEmployee_Workforce.sql" />
@@ -87,6 +89,16 @@
     <Build Include="StoredProcedures\Imports\spEmployeeImport_List.sql" />
     <Build Include="StoredProcedures\Imports\spEmployeeImport_Publish.sql" />
     <Build Include="StoredProcedures\Imports\spEmployeeImport_Stage.sql" />
+    <Build Include="StoredProcedures\Hours\spHours_ForEmployment.sql" />
+    <Build Include="StoredProcedures\Imports\spHoursImport_Get.sql" />
+    <Build Include="StoredProcedures\Imports\spHoursImport_Issues.sql" />
+    <Build Include="StoredProcedures\Imports\spHoursImport_List.sql" />
+    <Build Include="StoredProcedures\Imports\spHoursImport_Publish.sql" />
+    <Build Include="StoredProcedures\Imports\spHoursImport_Revalidate.sql" />
+    <Build Include="StoredProcedures\Imports\spHoursImport_Rows.sql" />
+    <Build Include="StoredProcedures\Imports\spHoursImport_SetDeleted.sql" />
+    <Build Include="StoredProcedures\Imports\spHoursImport_Stage.sql" />
+    <Build Include="StoredProcedures\Imports\spHoursImport_ValidateLinks.sql" />
     <Build Include="Tables\HoursAndLeave\HoursCategory.sql" />
     <Build Include="Tables\HoursAndLeave\HoursEntry.sql" />
     <Build Include="Tables\HoursAndLeave\LeaveBalance.sql" />

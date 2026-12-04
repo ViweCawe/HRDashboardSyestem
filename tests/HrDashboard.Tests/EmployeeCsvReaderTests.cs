@@ -12,14 +12,16 @@ public sealed class EmployeeCsvReaderTests
     private const string Header = "Employee Code,First Name,Last Name,Date Engaged,Company,Employee Status,ID Number";
     private const string ValidRow = "C001,Alex,Example,01/02/2020,001 - Example Company,A - Active,TEST-ID-001";
 
-    [Fact] public void ReadsEngagementDateUsingDayMonthYear()
+    [Fact]
+    public void ReadsEngagementDateUsingDayMonthYear()
     {
         var preview = Read(ValidRow);
         Assert.Empty(preview.Issues);
         Assert.Equal(new DateTime(2020, 2, 1), Data(preview).DateEngaged);
         Assert.Contains("001 - Example Company", preview.Rows[0].RawDataJson);
     }
-    [Fact] public void ReadsYearFirstSlashDateAsJulyFirstWithoutChangingTheSourceValue()
+    [Fact]
+    public void ReadsYearFirstSlashDateAsJulyFirstWithoutChangingTheSourceValue()
     {
         var preview = Read(ValidRow.Replace("01/02/2020", "2026/07/01"));
         Assert.Empty(preview.Issues);
@@ -46,30 +48,35 @@ public sealed class EmployeeCsvReaderTests
         var issue = Assert.Single(Read(ValidRow.Replace("01/02/2020", value)).Issues);
         Assert.Equal("InvalidDate", issue.RuleCode);
     }
-    [Fact] public void DoesNotRequireDateOfBirthOrInventCompanyRule()
+    [Fact]
+    public void DoesNotRequireDateOfBirthOrInventCompanyRule()
     {
         var preview = Read(ValidRow);
         Assert.Empty(preview.Issues);
         Assert.Null(Data(preview).DateOfBirth);
         Assert.Null(Data(preview).CompanyRuleCode);
     }
-    [Fact] public void ReappointmentCanUseSameIdentityWithNewEmployeeCode()
+    [Fact]
+    public void ReappointmentCanUseSameIdentityWithNewEmployeeCode()
     {
         var preview = Read("C001,Alex,Example,01/02/2020,001 - Company,T - Terminated,TEST-ID-001\nC002,Alex,Example,01/06/2026,001 - Company,A - Active,TEST-ID-001");
         Assert.Empty(preview.Issues);
         Assert.Equal(2, preview.Rows.Count);
     }
-    [Fact] public void DetectsDuplicateEngagementInsteadOfSilentlyDiscardingIt()
+    [Fact]
+    public void DetectsDuplicateEngagementInsteadOfSilentlyDiscardingIt()
     {
         var preview = Read(ValidRow + "\n" + ValidRow);
         Assert.Contains(preview.Issues, i => i.RuleCode == "DuplicateEngagement" && i.SourceRowNumber == 3);
     }
-    [Fact] public void MissingIdentityRequiresReview()
+    [Fact]
+    public void MissingIdentityRequiresReview()
     {
         var preview = Read(ValidRow.Replace("TEST-ID-001", ""));
         Assert.Contains(preview.Issues, i => i.RuleCode == "MissingIdentity");
     }
-    [Fact] public void HrValidatedPassportIsAcceptedWithoutAnIssuingCountry()
+    [Fact]
+    public void HrValidatedPassportIsAcceptedWithoutAnIssuingCountry()
     {
         var csv = Header + ",Passport No,Passport Country Code\n" + ValidRow.Replace("TEST-ID-001", "") + ",PASSPORT-001,ZA";
         Assert.Empty(reader.Read(csv, AsOf).Issues);
@@ -93,14 +100,16 @@ public sealed class EmployeeCsvReaderTests
         Assert.Null(record.CompanyRuleCode);
         Assert.Contains(endDate, preview.Rows[0].RawDataJson);
     }
-    [Fact] public void ASourceTerminationRetainsTheActualDate()
+    [Fact]
+    public void ASourceTerminationRetainsTheActualDate()
     {
         var preview = reader.Read(Header + ",Termination Date\n" + ValidRow.Replace("A - Active", "T - Terminated") + ",2026/06/30", AsOf);
         Assert.Empty(preview.Issues);
         Assert.Equal(new DateTime(2026, 6, 30), Data(preview).TerminationDate);
         Assert.Null(Data(preview).PlannedEndDate);
     }
-    [Fact] public void PlannedEndCannotPrecedeEngagement()
+    [Fact]
+    public void PlannedEndCannotPrecedeEngagement()
     {
         var preview = reader.Read(Header + ",Termination Date\n" + ValidRow + ",31/01/2020", AsOf);
         Assert.Contains(preview.Issues, i => i.RuleCode == "InvalidRange");
@@ -117,7 +126,8 @@ public sealed class EmployeeCsvReaderTests
         Assert.Null(Data(preview).PassportCountryCode);
         Assert.Contains(unused.Trim(), preview.Rows[0].RawDataJson);
     }
-    [Fact] public void UnusedIdNaAllowsMatchingByARealPassportAndCountry()
+    [Fact]
+    public void UnusedIdNaAllowsMatchingByARealPassportAndCountry()
     {
         var preview = reader.Read(Header + ",Passport No,Passport Country Code\n" + ValidRow.Replace("TEST-ID-001", "N/A") + ",PASSPORT-001,ZA", AsOf);
         Assert.Empty(preview.Issues);
@@ -125,12 +135,14 @@ public sealed class EmployeeCsvReaderTests
         Assert.Equal("PASSPORT-001", Data(preview).PassportNumber);
         Assert.Equal("ZA", Data(preview).PassportCountryCode);
     }
-    [Fact] public void BothIdentityFieldsNaStillRequiresAReliableIdentifier()
+    [Fact]
+    public void BothIdentityFieldsNaStillRequiresAReliableIdentifier()
     {
         var preview = reader.Read(Header + ",Passport No\n" + ValidRow.Replace("TEST-ID-001", "N/A") + ",N/A", AsOf);
         Assert.Equal("MissingIdentity", Assert.Single(preview.Issues).RuleCode);
     }
-    [Fact] public void AnActualPassportDoesNotRequireUnusedCountryMetadata()
+    [Fact]
+    public void AnActualPassportDoesNotRequireUnusedCountryMetadata()
     {
         var preview = reader.Read(Header + ",Passport No,Passport Country Code\n" + ValidRow.Replace("TEST-ID-001", "N/A") + ",PASSPORT-001,N/A", AsOf);
         Assert.Empty(preview.Issues);
@@ -155,7 +167,8 @@ public sealed class EmployeeCsvReaderTests
         var csv = Header + ",Company Rule\n" + ValidRow.Replace("TEST-ID-001", "N/A") + "," + rule;
         Assert.Equal("MissingIdentity", Assert.Single(reader.Read(csv, AsOf).Issues).RuleCode);
     }
-    [Fact] public void TheExemptionDoesNotInventACountryForAProvidedPassport()
+    [Fact]
+    public void TheExemptionDoesNotInventACountryForAProvidedPassport()
     {
         var csv = Header + ",Company Rule,Passport No\n" + ValidRow.Replace("TEST-ID-001", "N/A") + ",ESS_APPR - ESS Approvers,PASSPORT-001";
         Assert.Empty(reader.Read(csv, AsOf).Issues);
@@ -171,7 +184,8 @@ public sealed class EmployeeCsvReaderTests
         Assert.Null(Data(preview).TerminationDate);
         Assert.Null(Data(preview).PlannedEndDate);
     }
-    [Fact] public void DoesNotGuessUsDateFormat()
+    [Fact]
+    public void DoesNotGuessUsDateFormat()
     {
         Assert.Contains(Read(ValidRow.Replace("01/02/2020", "07/31/2020")).Issues, i => i.RuleCode == "InvalidDate");
     }
@@ -197,12 +211,14 @@ public sealed class EmployeeCsvReaderTests
         Assert.Equal("Required", issue.RuleCode);
         Assert.Equal("Invalid", preview.Rows[0].ValidationStatus);
     }
-    [Fact] public void TerminationCannotPrecedeEngagement()
+    [Fact]
+    public void TerminationCannotPrecedeEngagement()
     {
         var preview = reader.Read(Header + ",Termination Date\n" + ValidRow.Replace("A - Active", "T - Terminated") + ",31/01/2020", AsOf);
         Assert.Contains(preview.Issues, i => i.RuleCode == "InvalidRange");
     }
-    [Fact] public void QuotedCommasAndExtraSourceColumnsArePreserved()
+    [Fact]
+    public void QuotedCommasAndExtraSourceColumnsArePreserved()
     {
         var csv = Header + ",Display Name,Source Note\n" + ValidRow + ",\"Example, Alex\",Keep this";
         var preview = reader.Read(csv, AsOf);
@@ -210,44 +226,53 @@ public sealed class EmployeeCsvReaderTests
         Assert.Equal("Example, Alex", Data(preview).DisplayName);
         Assert.Contains("Keep this", preview.Rows[0].RawDataJson);
     }
-    [Fact] public void SupportsExcelUtf8BomAndSemicolonDelimiter()
+    [Fact]
+    public void SupportsExcelUtf8BomAndSemicolonDelimiter()
     {
         var preview = reader.Read("\uFEFF" + Header.Replace(',', ';') + "\n" + ValidRow.Replace(',', ';'), AsOf, ";");
         Assert.Empty(preview.Issues);
     }
-    [Fact] public void RejectsMissingHeaders()
+    [Fact]
+    public void RejectsMissingHeaders()
     {
         Assert.Throws<InvalidDataException>(() => reader.Read("Employee Code\nC001", AsOf));
     }
-    [Fact] public void RejectsDuplicateHeaders()
+    [Fact]
+    public void RejectsDuplicateHeaders()
     {
         Assert.Throws<InvalidDataException>(() => reader.Read(Header + ",Company\n" + ValidRow + ",001", AsOf));
     }
-    [Fact] public void RejectsEmptyAndMalformedFiles()
+    [Fact]
+    public void RejectsEmptyAndMalformedFiles()
     {
         Assert.Throws<InvalidDataException>(() => reader.Read(Header, AsOf));
         Assert.Throws<InvalidDataException>(() => reader.Read(Header + "\nC001,Alex", AsOf));
     }
-    [Fact] public void DoesNotTruncateLongEmployeeCodes()
+    [Fact]
+    public void DoesNotTruncateLongEmployeeCodes()
     {
         var preview = Read(ValidRow.Replace("C001", new string('X', 31)));
         Assert.Contains(preview.Issues, i => i.RuleCode == "TooLong" && i.SourceField == "EmployeeCode");
     }
-    [Fact] public void CompanyIsOptionalSourceMetadataInTheSingleCompanySystem()
+    [Fact]
+    public void CompanyIsOptionalSourceMetadataInTheSingleCompanySystem()
     {
         Assert.Empty(Read(ValidRow.Replace("001 - Example Company", " - Company")).Issues);
     }
-    [Fact] public void PlaceholderIdentityIsNotUsedToMergeUnknownPeople()
+    [Fact]
+    public void PlaceholderIdentityIsNotUsedToMergeUnknownPeople()
     {
         Assert.Contains(Read(ValidRow.Replace("TEST-ID-001", "UNKNOWN")).Issues, i => i.RuleCode == "InvalidIdentity");
     }
-    [Fact] public void OptionalCountryMetadataIsNotAConditionOfPassportAcceptance()
+    [Fact]
+    public void OptionalCountryMetadataIsNotAConditionOfPassportAcceptance()
     {
         var csv = Header + ",Passport No,Passport Country Code\n" + ValidRow.Replace("TEST-ID-001", "") + ",PASS-001,12";
         Assert.Empty(reader.Read(csv, AsOf).Issues);
         Assert.Equal("12", Data(reader.Read(csv, AsOf)).PassportCountryCode);
     }
-    [Fact] public void HistoricalModeCanOmitIdentityNamesAndOtherOptionalColumns()
+    [Fact]
+    public void HistoricalModeCanOmitIdentityNamesAndOtherOptionalColumns()
     {
         var csv = "Employee Code,Company,Date Engaged,Employee Status\nC001,001 - Company,2020/02/01,A - Active";
         var preview = reader.Read(csv, AsOf, isHistorical: true);
@@ -257,28 +282,31 @@ public sealed class EmployeeCsvReaderTests
         Assert.Null(Data(preview).DepartmentCode);
         Assert.Throws<InvalidDataException>(() => reader.Read(csv, AsOf));
     }
-    [Fact] public void HistoricalModeStillRequiresTheExactEngagementBinding()
+    [Fact]
+    public void HistoricalModeStillRequiresTheExactEngagementBinding()
     {
         var preview = reader.Read(Header + "\n" + ValidRow.Replace("01/02/2020", ""), AsOf, isHistorical: true);
         Assert.Contains(preview.Issues, i => i.SourceField == "Date Engaged" && i.RuleCode == "Required");
     }
-    [Fact] public void HistoricalModeDoesNotGuessAnIssuingCountry()
+    [Fact]
+    public void HistoricalModeDoesNotGuessAnIssuingCountry()
     {
         var preview = reader.Read(Header + ",Passport No\n" + ValidRow.Replace("TEST-ID-001", "") + ",PASSPORT-001", AsOf, isHistorical: true);
         Assert.Empty(preview.Issues);
         Assert.Null(Data(preview).PassportCountryCode);
     }
-    [Fact] public void HistoricalSageColumnLayoutAcceptsSingleDigitDayAndMonthWithoutIds()
+    [Fact]
+    public void HistoricalSageColumnLayoutAcceptsSingleDigitDayAndMonthWithoutIds()
     {
-        var csv = "Employee Code;Entity Code;Display Name;Date Engaged;Last Name;First Name;Job Title;Employee Status;Company Rule;COST_CENTRE - Cost Centre;DEPARTMENT - Department;Company;Gender;Racial Group;Primary Position\n" +
-            "EX001;DEMO-ENTITY;Alex Example;2/7/2012;Example;Alex;J1 - Administrator;A - Active;1 - MP - Monthly Permanent;OPS - Operations;OPS - Operations;DEMO - Example Company;X - Example;U - Unspecified;P1 - Administrator";
+        var csv = "Employee Code;Entity Code;Display Name;Date Engaged;Last Name;First Name;Job Title;Employee Status;Company Rule;COST_CENTRE - Cost Centre;DEPARTMENT - Department;Company;Gender;Racial Group;Primary Position\n" + "EX001;DEMO-ENTITY;Alex Example;2/7/2012;Example;Alex;J1 - Administrator;A - Active;1 - MP - Monthly Permanent;OPS - Operations;OPS - Operations;DEMO - Example Company;X - Example;U - Unspecified;P1 - Administrator";
         var historical = reader.Read(csv, AsOf, ";", isHistorical: true);
         Assert.Empty(historical.Issues);
         Assert.Equal(new DateTime(2012, 7, 2), Data(historical).DateEngaged);
         Assert.Null(Data(historical).NationalId);
         Assert.Equal("MissingIdentity", Assert.Single(reader.Read(csv, AsOf, ";").Issues).RuleCode);
     }
-    [Fact] public void InvalidDateMessageRevealsHiddenFormattingInsteadOfMisidentifyingAValidLookingDate()
+    [Fact]
+    public void InvalidDateMessageRevealsHiddenFormattingInsteadOfMisidentifyingAValidLookingDate()
     {
         var preview = Read(ValidRow.Replace("01/02/2020", "\u200b2/7/2012"));
         var issue = Assert.Single(preview.Issues);
@@ -286,7 +314,8 @@ public sealed class EmployeeCsvReaderTests
         Assert.Contains("\\u200B", issue.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("2/7/2012", issue.Message);
     }
-    [Fact] public void InvalidDateMessageIsBoundedWhileTheFullSourceValueIsRetained()
+    [Fact]
+    public void InvalidDateMessageIsBoundedWhileTheFullSourceValueIsRetained()
     {
         var value = new string('x', 2000);
         var preview = Read(ValidRow.Replace("01/02/2020", value));
@@ -305,7 +334,8 @@ public sealed class EmployeeCsvReaderTests
         Assert.Equal(passport, Data(preview).PassportNumber);
         Assert.Null(Data(preview).PassportCountryCode);
     }
-    [Fact] public void OptionalCountryTextIsKeptWithoutUppercasingOrCodeValidation()
+    [Fact]
+    public void OptionalCountryTextIsKeptWithoutUppercasingOrCodeValidation()
     {
         var csv = Header + ",Passport No,Passport Country Code\n" + ValidRow.Replace("TEST-ID-001", "N/A") + ",pA-0001,south africa";
         var preview = reader.Read(csv, AsOf);
@@ -325,11 +355,13 @@ public sealed class EmployeeCsvReaderTests
         Assert.Equal("Active", Data(preview).EmployeeStatusName);
         Assert.Contains(status, preview.Rows[0].RawDataJson);
     }
-    [Fact] public void UnmappedStatusIsReviewedRatherThanInventingATermination()
+    [Fact]
+    public void UnmappedStatusIsReviewedRatherThanInventingATermination()
     {
         Assert.Contains(Read(ValidRow.Replace("A - Active", "S - Suspended")).Issues, i => i.RuleCode == "UnknownStatus");
     }
-    [Fact] public void CompanyIsNotARequiredColumnAndLegacyTypeHeaderIsOnlyAnAlias()
+    [Fact]
+    public void CompanyIsNotARequiredColumnAndLegacyTypeHeaderIsOnlyAnAlias()
     {
         var csv = "Employee Code,First Name,Last Name,Date Engaged,Employee Status,ID Number,Employment Type\nC001,Alex,Example,2020/02/01,New,TEST-ALIAS,PERM - Permanent";
         var preview = reader.Read(csv, AsOf);
@@ -338,14 +370,16 @@ public sealed class EmployeeCsvReaderTests
         Assert.Equal("Permanent", Data(preview).CompanyRuleName);
         Assert.DoesNotContain("EmploymentTypeCode", preview.Rows[0].NormalizedDataJson);
     }
-    [Fact] public void CompanyRuleIsAuthoritativeWhenBothSourceHeadingsExist()
+    [Fact]
+    public void CompanyRuleIsAuthoritativeWhenBothSourceHeadingsExist()
     {
         var preview = reader.Read(Header + ",Company Rule,Employment Type\n" + ValidRow + ",LP - Learner,PERM - Permanent", AsOf);
         Assert.Empty(preview.Issues);
         Assert.Equal("LP", Data(preview).CompanyRuleCode);
         Assert.Contains("PERM - Permanent", preview.Rows[0].RawDataJson);
     }
-    [Fact] public void HistoricalSourceCanOmitCompanyIdsAndBirthDates()
+    [Fact]
+    public void HistoricalSourceCanOmitCompanyIdsAndBirthDates()
     {
         var preview = reader.Read("Employee Code,Date Engaged,Employee Status,Company Rule\nC001,2020/02/01,New,LP - Learner", AsOf, isHistorical: true);
         Assert.Empty(preview.Issues);
@@ -353,6 +387,7 @@ public sealed class EmployeeCsvReaderTests
         Assert.Null(Data(preview).DateOfBirth);
         Assert.Equal("A", Data(preview).EmployeeStatusCode);
     }
+
     private EmployeeImportPreview Read(string rows) => reader.Read(Header + "\n" + rows, AsOf);
     private static EmployeeImportRecord Data(EmployeeImportPreview preview) => JsonSerializer.Deserialize<EmployeeImportRecord>(preview.Rows[0].NormalizedDataJson)!;
 }
