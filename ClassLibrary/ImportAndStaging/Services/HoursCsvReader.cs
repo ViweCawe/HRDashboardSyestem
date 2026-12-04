@@ -23,6 +23,12 @@ public sealed class HoursCsvReader
         parser.HasFieldsEnclosedInQuotes = true;
         parser.TrimWhiteSpace = true;
         var headers = ReadFields(parser).Select(value => value.Trim().TrimStart('\uFEFF')).ToArray();
+        var otherDelimiter = delimiter == "," ? ";" : ",";
+        if (headers.Length == 1 && headers[0].Contains(otherDelimiter, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException($"The header appears to use {(otherDelimiter == ";" ? "semicolons" : "commas")}. Select the matching CSV delimiter, then validate again.");
+        }
+
         if (headers.Distinct(StringComparer.OrdinalIgnoreCase).Count() != headers.Length)
         {
             throw new InvalidDataException("The CSV contains duplicate column names.");
@@ -40,6 +46,12 @@ public sealed class HoursCsvReader
         }
 
         var employeeHeader = FindHeader("Employee Code", "EmployeeCode");
+        if (options.Layout is HoursImportContract.Salaried or HoursImportContract.SalariedShift
+            && FindHeader("Norm") is not null)
+        {
+            throw new InvalidDataException("This export includes Norm. Choose the Contract layout to retain normal hours as well as OT, Sunday and PPH quantities.");
+        }
+
         var columns = HoursImportContract.Columns(options.Layout)
             .Select(column => (column.Code, column.Header, SourceHeader: column.Header == "SunOT"
                 ? FindHeader("SunOT", "Sun OT")
@@ -53,7 +65,8 @@ public sealed class HoursCsvReader
 
         if (missing.Count > 0)
         {
-            throw new InvalidDataException("Missing columns for the selected layout: " + string.Join(", ", missing));
+            throw new InvalidDataException("Missing columns for the selected layout: " + string.Join(", ", missing)
+                + ". Check the export layout and ensure the first CSV row contains the column headings.");
         }
 
         var rows = new List<PreparedHoursRow>();

@@ -9,7 +9,7 @@ BEGIN
     SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;
     IF @PeriodStart IS NULL OR @PeriodEnd IS NULL OR @PeriodStart > @PeriodEnd
         THROW 50001, 'Choose a valid hours reporting period.', 1;
-    IF ISNULL(@Layout, '') NOT IN ('Clocking','Salaried') OR ISNULL(@HoursFormat, '') NOT IN ('HoursMinutes','DecimalHours')
+    IF ISNULL(@Layout, '') NOT IN ('Clocking','Salaried','SalariedShift','Contract') OR ISNULL(@HoursFormat, '') NOT IN ('HoursMinutes','DecimalHours')
         THROW 50001, 'Choose the hours layout and quantity format explicitly.', 1;
     IF NULLIF(LTRIM(RTRIM(@Actor)), '') IS NULL
         THROW 50001, 'An authenticated user is required.', 1;

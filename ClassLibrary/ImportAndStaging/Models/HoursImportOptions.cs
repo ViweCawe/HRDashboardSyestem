@@ -9,9 +9,9 @@ public sealed record HoursImportOptions(DateTime PeriodStart, DateTime PeriodEnd
             throw new InvalidDataException("The reporting period end cannot precede its start.");
         }
 
-        if (Layout is not (HoursImportContract.Clocking or HoursImportContract.Salaried))
+        if (!HoursImportContract.IsSupported(Layout))
         {
-            throw new InvalidDataException("Choose the clocking or salaried export layout.");
+            throw new InvalidDataException("Choose the salaried office, salaried shift, contract or legacy clocking export layout.");
         }
 
         if (HoursFormat is not (HoursImportContract.HoursMinutes or HoursImportContract.DecimalHours))

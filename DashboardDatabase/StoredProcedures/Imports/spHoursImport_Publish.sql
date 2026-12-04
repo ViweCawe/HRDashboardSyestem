@@ -22,7 +22,7 @@ BEGIN
         END;
         IF @Status = 'Deleted' THROW 50001, 'Restore this hours batch before publishing.', 1;
         IF @PeriodId IS NULL OR @Start IS NULL OR @End < @Start
-            OR ISNULL(@Layout, '') NOT IN ('Clocking','Salaried')
+            OR ISNULL(@Layout, '') NOT IN ('Clocking','Salaried','SalariedShift','Contract')
             OR ISNULL(@Format, '') NOT IN ('HoursMinutes','DecimalHours')
             THROW 50001, 'This batch is missing its hours period/layout/format settings.', 1;
 
@@ -39,8 +39,12 @@ BEGIN
             INSERT @Categories VALUES ('CLOCK_NORMAL','Normal Hours'), ('CLOCK_OT15','Over Time_15'),
                 ('CLOCK_SUN15','Sunday_15'), ('CLOCK_SUN2','Sunday_2');
         ELSE
+        BEGIN
+            IF @Layout = 'Contract'
+                INSERT @Categories VALUES ('SAL_NORMAL','Norm');
             INSERT @Categories VALUES ('SAL_OT1','OT1'), ('SAL_SUN15','Sun15'), ('SAL_SUNOT','SunOT'),
                 ('SAL_PPH1','PPH1'), ('SAL_PPH2','PPH2');
+        END;
 
         IF EXISTS
         (

@@ -72,6 +72,76 @@ public sealed class HoursCsvReaderTests
         Assert.Equal(270m, Record(result).Values.Single(value => value.CategoryCode == "SAL_PPH1").MinutesQuantity);
     }
 
+    [Theory]
+    [InlineData(HoursImportContract.Salaried)]
+    [InlineData(HoursImportContract.SalariedShift)]
+    public void OfficeAndShiftExportsUseTheSameFiveCategories(string layout)
+    {
+        var result = reader.Read("EmployeeCode,OT1,Sun15,SunOT,PPH1,PPH2\nEX002,1,2,3,4,5",
+            Options(HoursImportContract.DecimalHours, layout));
+        Assert.Empty(result.Issues);
+        Assert.Equal(new[] { "SAL_OT1", "SAL_SUN15", "SAL_SUNOT", "SAL_PPH1", "SAL_PPH2" },
+            Record(result).Values.Select(value => value.CategoryCode));
+        Assert.Equal(new decimal[] { 60, 120, 180, 240, 300 },
+            Record(result).Values.Select(value => value.MinutesQuantity));
+    }
+
+    [Fact]
+    public void ContractExportRetainsAllSixQuantitiesAndRawEvidence()
+    {
+        var result = reader.Read("EmployeeCode,Norm,OT1,Sun15,SunOT,PPH1,PPH2\nEX002,74.70,2.62,21.23,0.72,0,6.05",
+            Options(HoursImportContract.DecimalHours, HoursImportContract.Contract));
+        Assert.Empty(result.Issues);
+        var record = Record(result);
+        Assert.Equal("EX002", record.EmployeeCode);
+        Assert.Equal(new[] { "SAL_NORMAL", "SAL_OT1", "SAL_SUN15", "SAL_SUNOT", "SAL_PPH1", "SAL_PPH2" },
+            record.Values.Select(value => value.CategoryCode));
+        Assert.Equal(new decimal[] { 4482, 157.2m, 1273.8m, 43.2m, 0, 363 },
+            record.Values.Select(value => value.MinutesQuantity));
+        Assert.Equal("74.70", JsonDocument.Parse(result.Rows[0].RawDataJson).RootElement.GetProperty("Norm").GetString());
+    }
+
+    [Fact]
+    public void ContractQuantitiesCannotBeSilentlyInterpretedAsHoursMinutes()
+    {
+        var result = reader.Read("EmployeeCode,Norm,OT1,Sun15,SunOT,PPH1,PPH2\nEX002,74.70,2.62,21.23,0.72,0,6.05",
+            Options(HoursImportContract.HoursMinutes, HoursImportContract.Contract));
+        Assert.Equal("Invalid", result.Rows[0].ValidationStatus);
+        Assert.Equal(new[] { "Norm", "OT1", "SunOT" }, result.Issues.Select(issue => issue.SourceField));
+    }
+
+    [Theory]
+    [InlineData(",", ";", "semicolons")]
+    [InlineData(";", ",", "commas")]
+    public void WrongDelimiterExplainsHowToCorrectTheImport(string selected, string actual, string expected)
+    {
+        var csv = "EmployeeCode,Norm,OT1,Sun15,SunOT,PPH1,PPH2\nEX002,1,0,0,0,0,0".Replace(",", actual);
+        var exception = Assert.Throws<InvalidDataException>(() => reader.Read(csv,
+            Options(HoursImportContract.DecimalHours, HoursImportContract.Contract), selected));
+        Assert.Contains(expected, exception.Message);
+        Assert.Contains("CSV delimiter", exception.Message);
+    }
+
+    [Fact]
+    public void ContractLayoutRequiresBothPublicHolidayColumns()
+    {
+        var exception = Assert.Throws<InvalidDataException>(() => reader.Read(
+            "EmployeeCode,Norm,OT1,Sun15,SunOT\nEX002,1,0,0,0",
+            Options(HoursImportContract.DecimalHours, HoursImportContract.Contract)));
+        Assert.Contains("PPH1, PPH2", exception.Message);
+    }
+
+    [Theory]
+    [InlineData(HoursImportContract.Salaried)]
+    [InlineData(HoursImportContract.SalariedShift)]
+    public void SalariedSelectionCannotDiscardTheContractNormalHours(string layout)
+    {
+        var exception = Assert.Throws<InvalidDataException>(() => reader.Read(
+            "EmployeeCode,Norm,OT1,Sun15,SunOT,PPH1,PPH2\nEX002,74.70,2.62,21.23,0.72,0,6.05",
+            Options(HoursImportContract.DecimalHours, layout)));
+        Assert.Contains("Choose the Contract layout", exception.Message);
+    }
+
     [Fact]
     public void BlankIsMissingWhileZeroIsAnExplicitQuantity()
     {

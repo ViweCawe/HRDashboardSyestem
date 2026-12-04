@@ -147,7 +147,8 @@ repository stages source evidence, validates date-aware engagement links and
 publishes in one SQL transaction. EmploymentId is the fact FK; employee codes and
 optional engagement/work dates resolve candidates without creating people.
 MinutesQuantity is decimal(18,4); original SourceQuantity and SourceStagingRowId
-preserve precision/lineage. Clocking/salaried columns remain separate source-reported
-categories; no worked-time or premium-rate inference is made. Hours have their own
+preserve precision/lineage. Salaried office/shift and contract retain their selected source layout and share
+OT/Sunday/PPH category codes; contract also retains Norm. Legacy clocking keeps its
+existing separate codes. All categories remain source-reported; no worked-time or premium-rate inference is made. Hours have their own
 review/recheck/remove/restore UI and a paged component on employee profiles. See
 [hours-import.md](hours-import.md) for contracts, overlap guards and deployment.

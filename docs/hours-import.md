@@ -1,6 +1,7 @@
 # Hours import and employee links
 
-Hours CSV import supports both supplied Sage layouts. Employee imports remain a
+Hours CSV import supports salaried office, salaried 0.5 shift and contract Sage layouts,
+plus the earlier clocking layout for compatibility. Employee imports remain a
 separate workflow. No new application packages are required.
 
 ## Update the existing database first
@@ -63,6 +64,11 @@ employee/history table is recreated or cleared. Run `scripts/verify-hr-database.
 in the connected HR
 database, then build/restart the app using your working launch method.
 
+If hours imports are already installed with decimal minutes, this layout update
+needs the current SQL package published again (updated layout constraint, staging
+and publication procedures). No additional precision migration is required.
+Pulling/building the app alone does not update the connected database.
+
 ## Import workflow
 
 1. Publish the employee baseline first, including relevant terminated engagements.
@@ -81,10 +87,17 @@ database, then build/restart the app using your working launch method.
 
 | Layout | Required columns |
 | --- | --- |
-| Clocking / contract | Employee Code, Normal Hours, Over Time_15, Sunday_15, Sunday_2 |
-| Salaried | Employee Code, OT1, Sun15, SunOT, PPH1, PPH2 |
+| Salaried (office hours) | EmployeeCode, OT1, Sun15, SunOT, PPH1, PPH2 |
+| Salaried 0.5 (shift) | EmployeeCode, OT1, Sun15, SunOT, PPH1, PPH2 |
+| Contract | EmployeeCode, Norm, OT1, Sun15, SunOT, PPH1, PPH2 |
+| Legacy clocking | Employee Code, Normal Hours, Over Time_15, Sunday_15, Sunday_2 |
 
-EmployeeCode is an accepted alias for Employee Code; Sun OT is accepted for SunOT.
+EmployeeCode and Employee Code are both accepted; Sun OT is accepted for SunOT.
+Office and shift share headings but retain the chosen layout on the batch. Layout
+selection does not change the employee snapshot's Company Rule. Select Contract
+when Norm is present; salaried selection blocks such files to avoid dropping normal
+hours. Keep headings on the first CSV row and choose comma or semicolon to match
+the file. A likely delimiter mismatch produces a specific correction message.
 Date Engaged and Work Date are optional. Dates use dd/MM/yyyy (including d/M/yyyy),
 yyyy/MM/dd or yyyy-MM-dd. Work Date must belong to the selected period. Source
 rows without it are period totals, not fabricated daily records. Extra columns
@@ -103,6 +116,8 @@ CSV limits are 5 MB and 20,000 source rows; quoted delimiters are supported.
 | H.MM | 0.53 | 53 minutes |
 | Decimal hours | 0.53 | 31.8 minutes |
 | Decimal hours | 0.0001 | 0.006 minutes |
+| Decimal hours | 74.70 | 4,482 minutes |
+| Decimal hours | 2.62 | 157.2 minutes |
 
 H.MM permits at most two decimal places, with a minute part 00–59. Decimal hours
 permits at most four decimal places. Use a dot; thousands separators, negative
@@ -111,7 +126,12 @@ an invalid H.MM value such as 6.62. Correct the source or choose its true decima
 format. If one file mixes formats between columns, obtain a consistent export
 rather than guessing individual values.
 
-Clocking and salaried categories have distinct source codes and remain separate.
+The three Sage layouts share SAL_* codes for OT1, Sun15, SunOT, PPH1 and PPH2.
+Contract adds SAL_NORMAL (Norm). This prevents uploading the same employee/period
+under another Sage layout to duplicate OT/Sunday/PPH quantities. Legacy clocking
+keeps its existing CLOCK_* codes; its old facts are not renamed or reinterpreted.
+Values such as 74.70, 2.62 and 0.72 are invalid H.MM. Choose Decimal hours only
+when that matches the source's actual representation; formats remain explicit.
 HoursCategory.QuantityBasis is SourceReported: Sunday/PPH/overtime quantities may
 already represent paid premiums. The importer does not multiply them by 0.5, 1.5
 or 2 or add them into a worked-time grand total. Payroll rate/basis mappings and
@@ -161,4 +181,4 @@ SQL Server. The expanded SQL harness builds here but must be run against the
 isolated Windows LocalDB target before treating publication as runtime-verified.
 No actual HR exports are committed; download examples use synthetic EX002 from
 the employee sample. Use H.MM for the clocking example and Decimal hours for the
-salaried example. Direct Excel ingestion and leave import remain later work.
+salaried and contract examples. Direct Excel ingestion and leave import remain later work.

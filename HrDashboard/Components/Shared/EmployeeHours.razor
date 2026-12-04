@@ -37,7 +37,7 @@
                         <tr>
                             <td>@row.PeriodStart.ToString("dd MMM yyyy") – @row.PeriodEnd.ToString("dd MMM yyyy")</td>
                             <td>@(row.WorkDate?.ToString("dd MMM yyyy") ?? "Period total")</td>
-                            <td>@row.HoursLayout</td>
+                            <td>@HoursImportContract.LayoutLabel(row.HoursLayout)</td>
                             <td>@row.CategoryName</td>
                             <td>@(row.SourceQuantity?.ToString("0.####") ?? "Legacy / not retained")</td>
                             <td>@(row.HoursFormat == HoursImportContract.HoursMinutes ? "H.MM" : row.HoursFormat == HoursImportContract.DecimalHours ? "Decimal hours" : "Legacy / unknown")</td>

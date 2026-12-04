@@ -32,7 +32,7 @@ else
     <section class="hr-panel">
         <div class="hr-panel-body">
             <p><strong>Period:</strong> @batch.PeriodStart.ToString("dd MMM yyyy") – @batch.PeriodEnd.ToString("dd MMM yyyy")</p>
-            <p><strong>Layout:</strong> @batch.HoursLayout · <strong>Format:</strong> @FormatLabel</p>
+            <p><strong>Layout:</strong> @HoursImportContract.LayoutLabel(batch.HoursLayout) · <strong>Format:</strong> @FormatLabel</p>
             <StatusBadge Status="@batch.Status" />
             @if (batch.Status is "Review" or "Staged")
             {
@@ -182,9 +182,16 @@ else
         }
     }
 
-    private string CategoryLabel(string code) => batch?.HoursLayout is HoursImportContract.Clocking or HoursImportContract.Salaried
-        ? HoursImportContract.Columns(batch.HoursLayout).FirstOrDefault(column => column.Code == code)?.Header ?? code
-        : code;
+    private string CategoryLabel(string code)
+    {
+        var layout = batch?.HoursLayout;
+        if (layout is null || !HoursImportContract.IsSupported(layout))
+        {
+            return code;
+        }
+
+        return HoursImportContract.Columns(layout).FirstOrDefault(column => column.Code == code)?.Header ?? code;
+    }
 
     private static IReadOnlyList<HoursImportValue> Quantities(HoursImportPreviewRow row)
     {

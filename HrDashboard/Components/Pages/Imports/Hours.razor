@@ -36,8 +36,10 @@
                     <label for="hours-layout">Export layout</label>
                     <select id="hours-layout" class="form-select" @bind="layout" disabled="@busy">
                         <option value="">Choose a layout</option>
-                        <option value="Clocking">Clocking / contract hours</option>
-                        <option value="Salaried">Salaried hours</option>
+                        <option value="Salaried">Salaried (office hours)</option>
+                        <option value="SalariedShift">Salaried 0.5 (shift)</option>
+                        <option value="Contract">Contract</option>
+                        <option value="Clocking">Legacy clocking (Normal Hours / Over Time_15)</option>
                     </select>
                 </div>
                 <div class="hr-field">
@@ -66,7 +68,8 @@
             </div>
             <p class="hr-small">
                 H.MM: 138.02 = 138 hours 2 minutes; 149.3 = 149 hours 30 minutes.
-                Decimal hours: 0.53 = 31.8 minutes. An H.MM minute part must be below 60.
+                Decimal hours: 0.53 = 31.8 minutes. Values such as 74.70 and 2.62 cannot be H.MM;
+                confirm the Sage quantity format before importing.
             </p>
             <div class="hr-upload-box">
                 <label for="hours-file">Hours CSV file</label>
@@ -96,15 +99,18 @@
         <p>Import the employee list first. The employee code and source dates must match one existing engagement.</p>
         <p>If a code was recycled within the period, include Date Engaged or dated Work Date rows to identify the right engagement.</p>
         <p>Normal, overtime, Sunday and PPH quantities stay separate. A premium quantity is not automatically treated as worked time.</p>
-        @if (layout is HoursImportContract.Clocking or HoursImportContract.Salaried)
+        @if (HoursImportContract.IsSupported(layout))
         {
             <h3>Required columns</h3>
             <p>Employee Code (or EmployeeCode), @string.Join(", ", HoursImportContract.Columns(layout).Select(column => column.Header))</p>
         }
         <p>Optional: Date Engaged and Work Date. Without Work Date, each row is a total for the chosen period.</p>
-        <a href="examples/hours-clocking.csv" download>Download clocking example</a>
+        <p>The layout describes the file, not the employee type. Employee type comes from the employee snapshot.</p>
+        <a href="examples/hours-contract.csv" download>Download contract example (decimal hours)</a>
         <br />
-        <a href="examples/hours-salaried.csv" download>Download salaried example</a>
+        <a href="examples/hours-clocking.csv" download>Download legacy clocking example (H.MM)</a>
+        <br />
+        <a href="examples/hours-salaried.csv" download>Download salaried office / shift example</a>
     </aside>
 </div>
 <section class="hr-panel">
@@ -141,7 +147,7 @@
                         <tr>
                             <td><a href="@($"imports/hours/{batch.ImportBatchId}")">@batch.FileName</a></td>
                             <td>@batch.PeriodStart.ToString("dd MMM yyyy") – @batch.PeriodEnd.ToString("dd MMM yyyy")</td>
-                            <td>@batch.HoursLayout</td>
+                            <td>@HoursImportContract.LayoutLabel(batch.HoursLayout)</td>
                             <td>@batch.RowCount</td>
                             <td><StatusBadge Status="@batch.Status" /></td>
                         </tr>

@@ -52,12 +52,18 @@ public sealed class HoursInteractionTests : BunitContext
     [Theory]
     [InlineData("Clocking", "HoursMinutes")]
     [InlineData("Salaried", "DecimalHours")]
+    [InlineData("SalariedShift", "DecimalHours")]
+    [InlineData("Contract", "DecimalHours")]
     public void ValidationStagesTheSelectedLayoutFormatAndPeriod(string layout, string format)
     {
         var page = Render<HoursPage>();
         SetOptions(page, layout, format);
-        var csv = layout == "Clocking" ? HoursImportServiceTests.Csv
-            : "EmployeeCode,OT1,Sun15,SunOT,PPH1,PPH2\nEX002,0.53,0,0,4.5,0";
+        var csv = layout switch
+        {
+            "Clocking" => HoursImportServiceTests.Csv,
+            "Contract" => "EmployeeCode,Norm,OT1,Sun15,SunOT,PPH1,PPH2\nEX002,74.70,2.62,21.23,0.72,0,6.05",
+            _ => "EmployeeCode,OT1,Sun15,SunOT,PPH1,PPH2\nEX002,0.53,0,0,4.5,0"
+        };
         page.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText(csv, "hours.csv"));
         Assert.Equal(0, repository.StageCalls);
         page.Find("#validate-hours").Click();
@@ -67,6 +73,19 @@ public sealed class HoursInteractionTests : BunitContext
         Assert.Equal(new DateTime(2026, 7, 1), repository.Options.PeriodStart);
         Assert.Equal(new DateTime(2026, 7, 31), repository.Options.PeriodEnd);
         Assert.Equal("hours-admin", repository.Actor);
+    }
+
+    [Fact]
+    public void LayoutChoicesExplainTheActualContractAndSalariedHeaders()
+    {
+        var page = Render<HoursPage>();
+        Assert.Contains("Salaried (office hours)", page.Markup);
+        Assert.Contains("Salaried 0.5 (shift)", page.Markup);
+        page.Find("#hours-layout").Change("Contract");
+        Assert.Contains("Norm, OT1, Sun15, SunOT, PPH1, PPH2", page.Markup);
+        page.Find("#hours-layout").Change("SalariedShift");
+        Assert.DoesNotContain("Norm, OT1", page.Markup);
+        Assert.Contains("OT1, Sun15, SunOT, PPH1, PPH2", page.Markup);
     }
 
     [Fact]

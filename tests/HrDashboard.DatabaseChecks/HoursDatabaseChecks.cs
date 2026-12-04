@@ -130,6 +130,33 @@ internal static class HoursDatabaseChecks
         Check((await hours.GetForEmploymentAsync(newId, new DateTime(2026, 8, 15), new DateTime(2026, 8, 31))).Count == 0,
             "An aggregate monthly export is not prorated into a partial reporting range");
 
+        var contractOptions = salaryOptions with { PeriodStart = new(2026, 9, 1), PeriodEnd = new(2026, 9, 30), Layout = "Contract" };
+        var contract = await Stage("EmployeeCode,Norm,OT1,Sun15,SunOT,PPH1,PPH2\n" + Code("NEW") + ",74.70,2.62,21.23,0.72,0,6.05", contractOptions);
+        await imports.PublishAsync(contract.ImportBatchId);
+        var contractRows = await hours.GetForEmploymentAsync(newId, contractOptions.PeriodStart, contractOptions.PeriodEnd);
+        Check(contractRows.Count == 6 && contractRows.All(row => row.HoursLayout == "Contract")
+            && contractRows.Single(row => row.CategoryName == "Norm").MinutesQuantity == 4482m
+            && contractRows.Single(row => row.CategoryName == "SunOT").MinutesQuantity == 43.2m
+            && contractRows.Single(row => row.CategoryName == "PPH2").MinutesQuantity == 363m,
+            "The Sage contract layout publishes all six categories linked to the employee with decimal precision");
+        var officeOverlap = await Stage("EmployeeCode,OT1,Sun15,SunOT,PPH1,PPH2\n" + Code("NEW") + ",3,0,0,0,0",
+            contractOptions with { Layout = "Salaried" });
+        await Rejected(() => imports.PublishAsync(officeOverlap.ImportBatchId), "overlap existing",
+            "Selecting salaried office cannot duplicate a contract employee's OT/Sunday/PPH quantities");
+        Check(await FactCount(officeOverlap.ImportBatchId) == 0, "Cross-layout overlap rolls back without inserting partial facts");
+
+        var shiftOptions = salaryOptions with { PeriodStart = new(2026, 10, 1), PeriodEnd = new(2026, 10, 31), Layout = "SalariedShift" };
+        var shift = await Stage("EmployeeCode,OT1,Sun15,SunOT,PPH1,PPH2\n" + Code("NEW") + ",1,2,3,4,5", shiftOptions);
+        await imports.PublishAsync(shift.ImportBatchId);
+        var shiftRows = await hours.GetForEmploymentAsync(newId, shiftOptions.PeriodStart, shiftOptions.PeriodEnd);
+        Check(shiftRows.Count == 5 && shiftRows.All(row => row.HoursLayout == "SalariedShift")
+            && shiftRows.Single(row => row.CategoryName == "OT1").MinutesQuantity == 60m,
+            "The salaried shift layout retains its selected source layout and the same five Sage categories");
+        var shiftOverlap = await Stage("EmployeeCode,OT1,Sun15,SunOT,PPH1,PPH2\n" + Code("NEW") + ",2,0,0,0,0",
+            shiftOptions with { Layout = "Salaried" });
+        await Rejected(() => imports.PublishAsync(shiftOverlap.ImportBatchId), "overlap existing",
+            "Office and shift layout choices cannot duplicate the same employee/category/period");
+
         var dailyOptions = salaryOptions with { Layout = "Clocking", HoursFormat = "HoursMinutes" };
         var daily = await Stage(header + ",Work Date\n" + Code("SINGLE") + ",1,,,,2026/08/01\n"
             + Code("SINGLE") + ",2,,,,2026/08/02", dailyOptions);

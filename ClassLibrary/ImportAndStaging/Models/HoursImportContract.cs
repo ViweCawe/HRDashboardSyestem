@@ -4,6 +4,8 @@ public static class HoursImportContract
 {
     public const string Clocking = "Clocking";
     public const string Salaried = "Salaried";
+    public const string SalariedShift = "SalariedShift";
+    public const string Contract = "Contract";
     public const string HoursMinutes = "HoursMinutes";
     public const string DecimalHours = "DecimalHours";
 
@@ -11,7 +13,20 @@ public static class HoursImportContract
     {
         Clocking => ClockingColumns,
         Salaried => SalariedColumns,
+        SalariedShift => SalariedColumns,
+        Contract => ContractColumns,
         _ => throw new InvalidDataException("Choose an hours export layout.")
+    };
+
+    public static bool IsSupported(string? layout) => layout is Clocking or Salaried or SalariedShift or Contract;
+
+    public static string LayoutLabel(string? layout) => layout switch
+    {
+        Salaried => "Salaried (office hours)",
+        SalariedShift => "Salaried 0.5 (shift)",
+        Contract => "Contract",
+        Clocking => "Legacy clocking",
+        _ => layout ?? "Unknown"
     };
 
     private static readonly HoursColumn[] ClockingColumns =
@@ -29,6 +44,14 @@ public static class HoursImportContract
         new("SAL_SUNOT", "SunOT"),
         new("SAL_PPH1", "PPH1"),
         new("SAL_PPH2", "PPH2")
+    ];
+
+    // Sage uses the same OT/Sunday/PPH fields across these three layouts.
+    // Shared category codes also prevent duplicate hours across layout choices.
+    private static readonly HoursColumn[] ContractColumns =
+    [
+        new("SAL_NORMAL", "Norm"),
+        .. SalariedColumns
     ];
 }
 
