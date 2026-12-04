@@ -1,0 +1,422 @@
+@page "/employees"
+@attribute [Authorize(Policy = HrPolicies.Read)]
+@rendermode InteractiveServer
+@using System.Globalization
+@inject IEmployeeRepository Employees
+@inject HrErrorReporter Errors
+
+<PageTitle>Workforce · HR Dashboard</PageTitle>
+<PageHeader
+    Eyebrow="YOUR WORKFORCE"
+    Title="Employee workforce"
+    Description="Filter your workforce, compare imported periods and explore each employee's history.">
+    <Actions>
+        <AuthorizeView Policy="@HrPolicies.Import">
+            <a class="btn btn-primary" href="imports/employees">
+                <AppIcon Name="upload" />
+                Import employees
+            </a>
+        </AuthorizeView>
+    </Actions>
+</PageHeader>
+<MessageBanner Message="@error" Tone="error" />
+<section class="hr-panel">
+    <div class="hr-panel-body">
+        <div class="hr-filter-bar">
+            <div class="hr-field">
+                <label for="financial-year">Financial year</label>
+                <select
+                    id="financial-year"
+                    class="form-select"
+                    value="@financialYearStart.Year"
+                    @onchange="ChangeFinancialYearAsync"
+                    disabled="@busy">
+                    @foreach (var year in Enumerable.Range(FinancialYear.Start(DateTime.Today).Year - 5, 6).Append(financialYearStart.Year).Distinct().OrderDescending())
+                    {
+                        <option value="@year">@($"{year}/{(year + 1) % 100:00}")</option>
+                    }
+                </select>
+            </div>
+            <div class="hr-field hr-search-field">
+                <label for="employee-search">Find an employee</label>
+                <input
+                    id="employee-search"
+                    class="form-control"
+                    maxlength="200"
+                    placeholder="Name or employee code"
+                    @bind="search"
+                    disabled="@busy" />
+            </div>
+            <div class="hr-field">
+                <label for="as-of">Snapshot date up to</label>
+                <InputDate id="as-of" class="form-control" @bind-Value="asOf" disabled="@busy" />
+            </div>
+            <div class="hr-field">
+                <label for="compare-date">Compare with date</label>
+                <InputDate id="compare-date" class="form-control" @bind-Value="compareDate" disabled="@busy" />
+            </div>
+            <button class="btn btn-primary" disabled="@busy" @onclick="SearchAsync">Apply filters</button>
+        </div>
+        <div class="hr-workforce-filters">
+            @foreach (var filter in Filters)
+            {
+                <div class="hr-field">
+                    <label for="@($"filter-{filter.Dimension}")">@filter.Label</label>
+                    <select
+                        id="@($"filter-{filter.Dimension}")"
+                        class="form-select"
+                        value="@FilterValue(filter.Dimension)"
+                        @onchange="e => ChangeFilterAsync(filter.Dimension, e)"
+                        disabled="@busy">
+                        <option value="">All</option>
+                        @foreach (var option in options.Where(o => o.Dimension == filter.Dimension))
+                        {
+                            <option value="@option.Id">@option.Name</option>
+                        }
+                    </select>
+                </div>
+            }
+        </div>
+        <div class="hr-workforce-presets">
+            <button class="btn btn-outline-secondary" disabled="@busy" @onclick="PreviousMonthAsync">This month vs last month</button>
+            <button class="btn btn-outline-secondary" disabled="@busy" @onclick="LastDecemberAsync">Now vs last December</button>
+            <button class="btn btn-link" disabled="@busy" @onclick="ResetAsync">Clear filters</button>
+        </div>
+        <p class="hr-muted hr-small mb-0">
+            Employee type uses Sage Company Rule. Work schedule groups Salaried as office workers and Salaried 0.5, Casual and Learner values as shift workers. Other values remain unclassified; the original remuneration label is retained. Select Seasonal, Permanent or Learner using your source labels.
+        </p>
+    </div>
+</section>
+@if (busy)
+{
+    <div class="hr-loading" role="status">Loading workforce snapshots…</div>
+}
+else if (report is not null)
+{
+    <p class="hr-muted hr-small">
+        Default history: financial year @FinancialYear.Label(asOf), starting @financialYearStart.ToString("dd MMM yyyy"). Older history is retained and can be selected using dates or another financial year.
+    </p>
+    <div class="hr-metrics">
+        <MetricCard
+            Label="Matching employees"
+            Value="@Count(Current?.People)"
+            Hint="Distinct people across all matching records"
+            Icon="people" />
+        <MetricCard Label="Active employees" Value="@Count(Current?.ActivePeople)" Hint="At the selected snapshot date" Icon="check" />
+        <MetricCard
+            Label="Previously active"
+            Value="@Count(Previous?.ActivePeople)"
+            Hint="At the comparison snapshot date"
+            Icon="history" />
+        <MetricCard Label="Active headcount change" Value="@ActiveChange" Hint="Same filters applied to both periods" Icon="people" />
+    </div>
+    <section class="hr-panel">
+        <div class="hr-panel-header">
+            <div>
+                <h2>Imported periods being compared</h2>
+                <p>Latest published employee snapshot within each selected month, up to your chosen date.</p>
+            </div>
+        </div>
+        <div class="hr-table-wrap">
+            <table class="hr-table">
+                <thead>
+                    <tr>
+                        <th>Period</th>
+                        <th>Actual snapshot dates</th>
+                        <th>Matching employees</th>
+                        <th>Employment engagements</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var period in report.Periods)
+                    {
+                        <tr>
+                            <td>@(period.IsComparison ? "Comparison" : "Selected") · @period.RequestedDate.ToString("dd MMM yyyy")</td>
+                            <td>@SnapshotDates(period)</td>
+                            <td>@Count(period.People)</td>
+                            <td>@Count(period.Engagements)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <div class="hr-panel-body">
+            <p class="hr-muted hr-small mb-0">
+                Missing months are unavailable, not zero. Use complete employee lists for comparable headcounts. Partial exports can change the population. These are snapshot counts, not all events between dates.
+            </p>
+        </div>
+    </section>
+    <div class="hr-two-col">
+        <WorkforceBreakdown Title="Employee types" Dimension="CompanyRule" Report="@report" />
+        <WorkforceBreakdown Title="Work schedules" Dimension="WorkPattern" Report="@report" />
+        <WorkforceBreakdown Title="Remuneration definitions" Dimension="Remuneration" Report="@report" />
+        <WorkforceBreakdown Title="Departments" Dimension="Department" Report="@report" />
+        <WorkforceBreakdown Title="Cost centres" Dimension="CostCentre" Report="@report" />
+    </div>
+    <section class="hr-panel">
+        <div class="hr-panel-header">
+            <div>
+                <h2>All employment engagements</h2>
+                <p>
+                    @Count(Current?.People) matching people · @Count(Current?.Engagements) engagements across the full filtered population.
+                </p>
+            </div>
+            <span class="hr-tag">@report.Employees.Count on this page</span>
+        </div>
+        @if (report.Employees.Count == 0)
+        {
+            <EmptyState
+                Icon="people"
+                Title="No employee records match this view"
+                Description="Choose another date or clear filters. A source snapshot must exist within the selected month." />
+        }
+        else
+        {
+            <div class="hr-table-wrap">
+                <table class="hr-table">
+                    <thead>
+                        <tr>
+                            <th>Employee</th>
+                            <th>Department</th>
+                            <th>Cost centre</th>
+                            <th>Job title</th>
+                            <th>Employee type</th>
+                            <th>Work schedule / remuneration</th>
+                            <th>Status</th>
+                            <th>Snapshot</th>
+                            <th>
+                                <span class="visually-hidden">Open employee</span>
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in report.Employees)
+                        {
+                            <tr>
+                                <td>
+                                    <div class="hr-person-cell">
+                                        <span class="hr-avatar">@EmployeeInitials.For(row.DisplayName)</span>
+                                        <div>
+                                            <a href="@($"employees/{row.EmploymentId}")">
+                                                <strong>@row.DisplayName</strong>
+                                            </a>
+                                            <small>@row.EmployeeCode</small>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td>@(row.DepartmentName ?? "Not supplied")</td>
+                                <td>@(row.CostCentreName ?? "Not supplied")</td>
+                                <td>@(row.JobTitleName ?? "Not supplied")</td>
+                                <td>@row.EmployeeTypeLabel</td>
+                                <td>
+                                    @(row.WorkPatternName ?? "Unclassified")
+                                    <small>@(row.RemunerationDefinitionName ?? "Not supplied")</small>
+                                </td>
+                                <td>
+                                    <StatusBadge Status="@row.StatusName" />
+                                    @if (row.PlannedEndDate is DateTime plannedEnd)
+                                    {
+                                        <small>Planned end @plannedEnd.ToString("dd MMM yyyy")</small>
+                                    }
+                                </td>
+                                <td>@row.SnapshotDate?.ToString("dd MMM yyyy")</td>
+                                <td>
+                                    <a
+                                        class="hr-icon-link"
+                                        href="@($"employees/{row.EmploymentId}")"
+                                        aria-label="@($"Open {row.DisplayName}")">
+                                        <AppIcon Name="arrow" />
+                                    </a>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        <div class="hr-table-footer">
+            <span>Page @(offset / PageSize + 1) · Up to @PageSize engagements per page</span>
+            <div class="hr-pagination">
+                <button class="btn btn-outline-secondary" disabled="@(busy || offset == 0)" @onclick="PreviousAsync">Previous</button>
+                <button
+                    class="btn btn-outline-secondary"
+                    disabled="@(busy || offset + PageSize >= (Current?.Engagements ?? 0))"
+                    @onclick="NextAsync">
+                    Next
+                </button>
+            </div>
+        </div>
+    </section>
+}
+<p class="hr-muted hr-small">
+    People totals count each PersonId once; the list shows separate employment engagements. Category totals can overlap when a person holds more than one engagement.
+</p>
+
+@code
+{
+    [SupplyParameterFromQuery(Name = "asOf")]
+    public DateTime? RequestedAsOf { get; set; }
+    private const int PageSize = 50;
+    private DateTime asOf = DateTime.Today,
+        compareDate = FinancialYear.PreviousComparison(DateTime.Today),
+        financialYearStart = FinancialYear.Start(DateTime.Today);
+    private string? search, error;
+    private int? statusId, companyRuleId, departmentId, costCentreId, remunerationId, workPatternId;
+    private int offset;
+    private bool busy, loaded;
+    private DateTime? lastRequested;
+    private EmployeeWorkforceReport? report;
+    private IReadOnlyList<EmployeeFilterOption> options = [];
+    private static readonly (string Dimension, string Label)[] Filters =
+    [
+        ("Status", "Employee status"),
+        ("CompanyRule", "Employee type"),
+        ("CostCentre", "Cost centre"),
+        ("Department", "Department"),
+        ("WorkPattern", "Work schedule"),
+        ("Remuneration", "Remuneration definition")
+    ];
+    private EmployeeWorkforcePeriod? Current => report?.Periods.FirstOrDefault(p => !p.IsComparison);
+    private EmployeeWorkforcePeriod? Previous => report?.Periods.FirstOrDefault(p => p.IsComparison);
+    private string ActiveChange => Current?.ActivePeople is int now && Previous?.ActivePeople is int before ? (now - before).ToString("+0;-0;0") : "Unavailable";
+    private static string Count(int? number) => number?.ToString("N0") ?? "Unavailable";
+    private static string SnapshotDates(EmployeeWorkforcePeriod period) =>
+        period.FirstSnapshotDate is not DateTime first ? "No snapshot imported"
+        : first == period.LastSnapshotDate ? first.ToString("dd MMM yyyy")
+        : $"{first:dd MMM yyyy} – {period.LastSnapshotDate:dd MMM yyyy}";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!loaded || RequestedAsOf != lastRequested)
+        {
+            asOf = RequestedAsOf?.Date ?? DateTime.Today;
+            lastRequested = RequestedAsOf;
+            loaded = true;
+            offset = 0;
+            financialYearStart = FinancialYear.Start(asOf);
+            compareDate = FinancialYear.PreviousComparison(asOf);
+            await LoadAsync();
+        }
+    }
+
+    private string FilterValue(string dimension) => (dimension switch
+    {
+        "Status" => statusId,
+        "CompanyRule" => companyRuleId,
+        "CostCentre" => costCentreId,
+        "Department" => departmentId,
+        "WorkPattern" => workPatternId,
+        _ => remunerationId
+    })?.ToString(CultureInfo.InvariantCulture) ?? "";
+
+    private async Task ChangeFilterAsync(string dimension, ChangeEventArgs e)
+    {
+        int? value = int.TryParse(e.Value?.ToString(), out var id) ? id : null;
+        switch (dimension)
+        {
+            case "Status":
+                statusId = value;
+                break;
+            case "CompanyRule":
+                companyRuleId = value;
+                break;
+            case "CostCentre":
+                costCentreId = value;
+                break;
+            case "Department":
+                departmentId = value;
+                break;
+            case "WorkPattern":
+                workPatternId = value;
+                break;
+            default:
+                remunerationId = value;
+                break;
+        }
+
+        await SearchAsync();
+    }
+
+    private async Task SearchAsync()
+    {
+        financialYearStart = FinancialYear.Start(asOf);
+        offset = 0;
+        await LoadAsync();
+    }
+
+    private async Task ResetAsync()
+    {
+        statusId = companyRuleId = costCentreId = departmentId = remunerationId = workPatternId = null;
+        search = null;
+        await SearchAsync();
+    }
+
+    private async Task PreviousMonthAsync()
+    {
+        asOf = DateTime.Today;
+        compareDate = FinancialYear.PreviousComparison(asOf);
+        await SearchAsync();
+    }
+
+    private async Task LastDecemberAsync()
+    {
+        asOf = DateTime.Today;
+        compareDate = new DateTime(asOf.Year - 1, 12, 31);
+        await SearchAsync();
+    }
+
+    private async Task ChangeFinancialYearAsync(ChangeEventArgs e)
+    {
+        if (!int.TryParse(e.Value?.ToString(), out var year) || year < 1900 || year > 9998)
+            return;
+        financialYearStart = new DateTime(year, 7, 1);
+        asOf = year == FinancialYear.Start(DateTime.Today).Year ? DateTime.Today : financialYearStart.AddYears(1).AddDays(-1);
+        compareDate = FinancialYear.PreviousComparison(asOf);
+        await SearchAsync();
+    }
+
+    private async Task PreviousAsync()
+    {
+        offset = Math.Max(0, offset - PageSize);
+        await LoadAsync();
+    }
+
+    private async Task NextAsync()
+    {
+        offset += PageSize;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        busy = true;
+        error = null;
+        report = null;
+        try
+        {
+            report = await Employees.GetWorkforceAsync(new()
+            {
+                AsOfDate = asOf,
+                CompareDate = compareDate,
+                Search = search,
+                StatusId = statusId,
+                CompanyRuleId = companyRuleId,
+                DepartmentId = departmentId,
+                CostCentreId = costCentreId,
+                RemunerationDefinitionId = remunerationId,
+                WorkPatternId = workPatternId,
+                Offset = offset,
+                PageSize = PageSize
+            });
+            options = report.Options.Concat(options).DistinctBy(o => (o.Dimension, o.Id)).OrderBy(o => o.Name).ToArray();
+        }
+        catch (Exception ex) when (ex is System.Data.Common.DbException or InvalidOperationException)
+        {
+            error = Errors.Report(ex, "Load workforce report");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}
