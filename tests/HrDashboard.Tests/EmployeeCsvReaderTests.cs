@@ -17,7 +17,7 @@ public sealed class EmployeeCsvReaderTests
         var preview = Read(ValidRow);
         Assert.Empty(preview.Issues);
         Assert.Equal(new DateTime(2020, 2, 1), Data(preview).DateEngaged);
-        Assert.Equal("001", Data(preview).CompanyCode);
+        Assert.Contains("001 - Example Company", preview.Rows[0].RawDataJson);
     }
     [Fact] public void ReadsYearFirstSlashDateAsJulyFirstWithoutChangingTheSourceValue()
     {
@@ -46,12 +46,12 @@ public sealed class EmployeeCsvReaderTests
         var issue = Assert.Single(Read(ValidRow.Replace("01/02/2020", value)).Issues);
         Assert.Equal("InvalidDate", issue.RuleCode);
     }
-    [Fact] public void DoesNotRequireDateOfBirthOrInferEmploymentType()
+    [Fact] public void DoesNotRequireDateOfBirthOrInventCompanyRule()
     {
         var preview = Read(ValidRow);
         Assert.Empty(preview.Issues);
         Assert.Null(Data(preview).DateOfBirth);
-        Assert.Null(Data(preview).EmploymentTypeCode);
+        Assert.Null(Data(preview).CompanyRuleCode);
     }
     [Fact] public void ReappointmentCanUseSameIdentityWithNewEmployeeCode()
     {
@@ -90,7 +90,7 @@ public sealed class EmployeeCsvReaderTests
         Assert.Equal("A", record.EmployeeStatusCode);
         Assert.NotNull(record.PlannedEndDate);
         Assert.Null(record.TerminationDate);
-        Assert.Null(record.EmploymentTypeCode);
+        Assert.Null(record.CompanyRuleCode);
         Assert.Contains(endDate, preview.Rows[0].RawDataJson);
     }
     [Fact] public void ASourceTerminationRetainsTheActualDate()
@@ -233,9 +233,9 @@ public sealed class EmployeeCsvReaderTests
         var preview = Read(ValidRow.Replace("C001", new string('X', 31)));
         Assert.Contains(preview.Issues, i => i.RuleCode == "TooLong" && i.SourceField == "EmployeeCode");
     }
-    [Fact] public void DoesNotTreatEmptySplitCodeAsAValidCompany()
+    [Fact] public void CompanyIsOptionalSourceMetadataInTheSingleCompanySystem()
     {
-        Assert.Contains(Read(ValidRow.Replace("001 - Example Company", " - Company")).Issues, i => i.SourceField == "Company");
+        Assert.Empty(Read(ValidRow.Replace("001 - Example Company", " - Company")).Issues);
     }
     [Fact] public void PlaceholderIdentityIsNotUsedToMergeUnknownPeople()
     {
@@ -312,6 +312,46 @@ public sealed class EmployeeCsvReaderTests
         Assert.Empty(preview.Issues);
         Assert.Equal("pA-0001", Data(preview).PassportNumber);
         Assert.Equal("south africa", Data(preview).PassportCountryCode);
+    }
+    [Theory]
+    [InlineData("N - New")]
+    [InlineData("New")]
+    [InlineData("NEW - New")]
+    public void NewSourceStatusIsStoredAsActiveAndItsOriginalValueRemainsInTheSource(string status)
+    {
+        var preview = Read(ValidRow.Replace("A - Active", status));
+        Assert.Empty(preview.Issues);
+        Assert.Equal("A", Data(preview).EmployeeStatusCode);
+        Assert.Equal("Active", Data(preview).EmployeeStatusName);
+        Assert.Contains(status, preview.Rows[0].RawDataJson);
+    }
+    [Fact] public void UnmappedStatusIsReviewedRatherThanInventingATermination()
+    {
+        Assert.Contains(Read(ValidRow.Replace("A - Active", "S - Suspended")).Issues, i => i.RuleCode == "UnknownStatus");
+    }
+    [Fact] public void CompanyIsNotARequiredColumnAndLegacyTypeHeaderIsOnlyAnAlias()
+    {
+        var csv = "Employee Code,First Name,Last Name,Date Engaged,Employee Status,ID Number,Employment Type\nC001,Alex,Example,2020/02/01,New,TEST-ALIAS,PERM - Permanent";
+        var preview = reader.Read(csv, AsOf);
+        Assert.Empty(preview.Issues);
+        Assert.Equal("PERM", Data(preview).CompanyRuleCode);
+        Assert.Equal("Permanent", Data(preview).CompanyRuleName);
+        Assert.DoesNotContain("EmploymentTypeCode", preview.Rows[0].NormalizedDataJson);
+    }
+    [Fact] public void CompanyRuleIsAuthoritativeWhenBothSourceHeadingsExist()
+    {
+        var preview = reader.Read(Header + ",Company Rule,Employment Type\n" + ValidRow + ",LP - Learner,PERM - Permanent", AsOf);
+        Assert.Empty(preview.Issues);
+        Assert.Equal("LP", Data(preview).CompanyRuleCode);
+        Assert.Contains("PERM - Permanent", preview.Rows[0].RawDataJson);
+    }
+    [Fact] public void HistoricalSourceCanOmitCompanyIdsAndBirthDates()
+    {
+        var preview = reader.Read("Employee Code,Date Engaged,Employee Status,Company Rule\nC001,2020/02/01,New,LP - Learner", AsOf, isHistorical: true);
+        Assert.Empty(preview.Issues);
+        Assert.Null(Data(preview).NationalId);
+        Assert.Null(Data(preview).DateOfBirth);
+        Assert.Equal("A", Data(preview).EmployeeStatusCode);
     }
     private EmployeeImportPreview Read(string rows) => reader.Read(Header + "\n" + rows, AsOf);
     private static EmployeeImportRecord Data(EmployeeImportPreview preview) => JsonSerializer.Deserialize<EmployeeImportRecord>(preview.Rows[0].NormalizedDataJson)!;

@@ -23,3 +23,17 @@ FROM (VALUES ('@IncludeDeleted')) expected(ParameterName);
 SELECT expected.ColumnName,
     CASE WHEN COL_LENGTH('hr.ImportBatch', expected.ColumnName) IS NOT NULL THEN 'Present' ELSE 'Missing or not visible' END Result
 FROM (VALUES ('StatusBeforeDeletion'), ('DeletedOn'), ('DeletedBy')) expected(ColumnName);
+
+-- Single-company release contract: absence here is expected.
+SELECT expected.ObjectName,
+    CASE WHEN OBJECT_ID(expected.ObjectName, 'U') IS NULL THEN 'Absent (expected)' ELSE 'Legacy table: migration required' END Result
+FROM (VALUES ('hr.Company'), ('hr.EmploymentType')) expected(ObjectName);
+SELECT expected.TableName, expected.ColumnName,
+    CASE WHEN COL_LENGTH(expected.TableName, expected.ColumnName) IS NULL THEN 'Absent (expected)' ELSE 'Legacy column: migration required' END Result
+FROM (VALUES ('hr.Employment','CompanyId'), ('hr.EmployeeSnapshot','EmploymentTypeId')) expected(TableName, ColumnName);
+SELECT 'hr.CK_EmployeeStatus_Canonical' ObjectName,
+    CASE WHEN OBJECT_ID('hr.CK_EmployeeStatus_Canonical','C') IS NOT NULL THEN 'Present' ELSE 'Missing or not visible' END Result;
+SELECT expected.ProcedureName, '@HistoryFromDate' ParameterName,
+    CASE WHEN EXISTS (SELECT 1 FROM sys.parameters p WHERE p.object_id=OBJECT_ID(expected.ProcedureName,'P')
+        AND p.name='@HistoryFromDate' AND TYPE_NAME(p.user_type_id)='date') THEN 'Present' ELSE 'Missing or not visible' END Result
+FROM (VALUES ('hr.spEmployee_Overview'), ('hr.spEmployee_MonthlyCounts')) expected(ProcedureName);

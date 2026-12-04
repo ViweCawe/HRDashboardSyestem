@@ -7,13 +7,17 @@ Use Snapshot date up to and Compare with date, or the previous-month / last-Dece
 presets. Apply dates/search with Apply filters; dropdowns apply immediately and
 reset pagination. Clear filters retains the selected comparison dates.
 
-Filters cover company, employee status, employee type (Company Rule), cost centre,
+Filters cover employee status, employee type (Company Rule), cost centre,
 department, work schedule and the original Remuneration Definition Header.
-Company Rule is displayed as the requested employee type without replacing or
-inventing the separate optional Sage Employment Type field. Company-rule labels
-such as Monthly Permanent, Seasonal and Learner come from the actual export.
-A missing company rule can display a supplied Employment Type as a list fallback;
-the Company Rule filter/breakdown still groups it as Not supplied.
+Company Rule is the sole employee-type field and filter. Labels such as Monthly
+Permanent, Seasonal and Learner come from Sage. The separate EmploymentType table
+and Company table/filter have been removed. Legacy type-only assignments are
+consolidated during the one-time database migration.
+
+The financial-year dropdown defaults to the current July–June year. Older years
+and dates remain selectable, including Now vs last December. The profile defaults
+its history to July onward; Show all retained history includes earlier snapshots.
+Nothing is deleted or rejected merely because it predates July.
 
 Work schedule follows the definitions supplied for this project:
 
@@ -32,12 +36,11 @@ Employee profiles/history also show company rule and remuneration.
 
 ## What is counted
 
-The report chooses each company's latest published employee snapshot **within the
+The report chooses the latest published employee snapshot **within the
 requested calendar month and on/before the chosen date**. It does not carry an
 older month forward. Both periods use the same filters, including search. The
-coverage table shows actual source date ranges and represented-company counts.
-Complete employee lists for the same company population are needed for board totals;
-partial exports and missing companies cannot establish a complete headcount.
+coverage table shows actual source dates. Complete employee lists are needed for
+board totals; partial exports cannot establish a complete headcount.
 
 Matching/active headcounts count distinct PersonIds; engagement counts/list rows
 keep separate appointments. Future engagements do not count as employees at a date.
@@ -47,15 +50,20 @@ population, independently of the 50-row page. One person can contribute to more
 than one category when holding multiple engagements; category sums need not equal
 the distinct total.
 
-A known snapshot with no matching people shows zero. A month/company without a
+A known snapshot with no matching people shows zero. A month without a
 snapshot shows Unavailable. Missing source categories remain Not supplied. The
 comparison tables/bars cover employee types, schedules, remuneration, departments
 and cost centres, with exact values for each period and absolute differences.
 These are snapshot comparisons, not movement/event counts between dates.
 
-The existing home monthly comparison now uses the same per-company snapshot
-selection. Its displayed source date is the latest across included companies;
-use the workforce page for coverage details and dimension filters.
+The home monthly comparison uses the same monthly source selection and the chosen
+month's July-start financial year. At the July boundary, June is outside that
+default window and is unavailable there; select earlier dates explicitly in the
+workforce report for a cross-year comparison.
+
+New source status is Active in all operational snapshots and headcounts. Original
+New text remains in raw imports. Source planned ends do not automatically terminate
+an employee.
 
 ## Deleting and restoring imports
 
@@ -86,10 +94,10 @@ snapshots remain reserved and excluded from all normal report selections.
 
 ## Validation
 
-Run app tests and the portable SQL model build. `bash scripts/setup-hr-database.sh`
-publishes a disposable test database and runs the SQL behaviour harness **before**
-updating development. New synthetic cases cover combined filters, historical type
-changes, distinct totals beyond pagination, missing/empty periods, future engagements,
-per-company source dates, schedule classification, delete/restore/idempotency,
-retained sources, invalid imports and confirmed-movement rollback. A model build
-and component tests do not replace live SQL behaviour checks.
+Run app tests and the portable SQL model build, then use
+`bash scripts/setup-hr-database.sh --checks-only` for live synthetic checks in the
+dedicated disposable database. These cover filters, dated type/status changes,
+counts beyond pagination, missing/empty periods, schedules, delete/restore and
+confirmed-movement safeguards. They also exercise the legacy schema migration.
+Model compilation and component tests do not replace live SQL checks. Follow
+[the upgrade guide](single-company-upgrade.md) for the existing working database.

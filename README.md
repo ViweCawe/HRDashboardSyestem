@@ -2,11 +2,20 @@
 
 Internal HR reporting built with the existing Blazor Interactive Server application, SQL Database Project and .NET class library.
 
+## Upgrade an existing database
+
+Keep the working **`(localdb)\MSSQLLocalDB / HrDashboardDb`** connection. This release
+removes Company/EmploymentType tables and needs an explicit transactional migration
+**before** complete SQL project publication. Follow the [upgrade guide](docs/single-company-upgrade.md).
+Use `bash scripts/setup-hr-database.sh --checks-only` for isolated SQL checks;
+it does not migrate the working database or change its connection.
+
 ## Implemented in this first slice
 
 - Phase 1 SQL tables and matching C# models for people, employment, dated employee snapshots, detected changes, hours, leave and import lineage.
 - Employee CSV validation, staging, issue review and transactional publication using Dapper and stored procedures.
-- Employee search by name/code and snapshot as-of date, engagement overview, snapshot history and readable changes.
+- Employee search, filters and dated workforce comparisons; Company Rule is the sole employee type, with canonical Active/Terminated status (New maps to Active).
+- July-start financial-year defaults and employee snapshot/change history, with earlier history retained and selectable.
 - Reappointments link a new employee code and EmploymentId to the existing PersonId. A recycled code cannot merge different people.
 - Exact file/date reimports reuse the original batch; republishing it is a no-op.
 - HRReader/HRAdmin access policies. Registration alone grants no HR access.
@@ -37,7 +46,7 @@ bash scripts/setup-hr-database.sh
 ```
 
 This uses a separate named `HRDashboard2025` instance, runs the real SQL checks in
-`HrDashboardTests_Local`, then publishes `HrDashboardDev` if the checks pass.
+`HrDashboardTests_SingleCompany`, then publishes `HrDashboardDev` if the checks pass.
 It preserves all app connection settings by default. `--checks-only` skips development
 publication; `--configure-connection` explicitly selects this named development
 database in user secrets. The default LocalDB instance and Identity remain unchanged. It does not create or grant application user roles.
@@ -46,7 +55,7 @@ validation limits. The original SSDT project can still be built/published in Vis
 
 
 1. Open `HrDashboardApp.slnx` in Visual Studio 2026 with .NET 10 and SQL Server Data Tools installed. The existing SQL project and portable validation project target SQL Server 2019 (Sql150), matching the selected SSDT setting. The named development LocalDB instance remains SQL Server 2025. Review the publish script before deploying to an existing database.
-2. Build and publish `DashboardDatabase` to an HR database, for example `HrDashboardDev`. Do not let EF migrations manage the `hr` schema.
+2. For a fresh database, build and publish `DashboardDatabase`. For a legacy database, follow the one-time upgrade guide first. Do not let EF migrations manage the `hr` schema.
 3. Configure the connection strings with user secrets from the repository root:
 
    ```powershell
@@ -83,7 +92,7 @@ To repeat Phase 1 verification in Git Bash, run `bash scripts/verify-phase-one.s
 
 Monthly employee snapshots: choose the source as-of date explicitly in Import
 centre. Historical mode can backfill older files without ID columns by linking
-existing company/code/engagement-date records. The overview compares imported
+existing code/engagement-date records. The overview compares imported
 monthly statuses. See docs/ui-import-testing.md for the baseline-first workflow
 and its coverage limits. Leave/Hours appear in the document dropdown but remain
 disabled pending their agreed source mappings.
@@ -93,8 +102,8 @@ disabled pending their agreed source mappings.
 Employees now includes source-based status/type/cost-centre/department/schedule
 filters, full headcounts, selectable comparison dates, category charts and source
 details. HRAdmin can delete imports from reporting and restore them from the import
-centre, preserving source audit and confirmed movement evidence. After pulling,
-stop the app and run `bash scripts/setup-hr-database.sh` before starting it again.
+centre, preserving source audit and confirmed movement evidence. Before deploying this release to an existing database, follow the
+[one-time single-company upgrade](docs/single-company-upgrade.md).
 See [workforce reporting](docs/workforce-reporting.md) for usage, counts and limits.
 
 For an IIS deployment, publishing app files and updating the connected HR database

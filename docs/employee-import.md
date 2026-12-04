@@ -6,16 +6,17 @@ The following required fields describe normal imports; the historical-mode excep
 
 | Column | Handling |
 | --- | --- |
-| Employee Code, First Name, Last Name, Date Engaged, Company, Employee Status | Required headings and required values. |
+| Employee Code, First Name, Last Name, Date Engaged, Employee Status | Required headings and required values. |
+| Company | Optional; retained as raw source metadata only. |
 | ID Number | Person match identifier. Required unless an HR-validated passport number is supplied or the approved ESS approver exception applies. N/A means this field is unused. |
 | Passport No, Passport Country Code | Passport numbers are accepted as supplied by HR without document-format or country validation. Country is optional metadata. N/A in an unused passport/country field is normalized to null. |
 | Display Name, Date of Birth, Entity Code | Optional; missing DOB/type/entity values are not invented. |
 | Job Title, Primary Position | Parsed as source code and label. |
 | COST_CENTRE - Cost Centre, DEPARTMENT - Department | Parsed as source code and label. |
-| Company Rule, Remuneration Definition Header | Stored separately from employment type. |
-| Employment Type | Optional explicit source value. Until HR approves a rule mapping, no type is inferred from Company Rule. |
-| Termination Date, Termination Reason | For an active employee, the source end date is stored as PlannedEndDate. For a terminated employee, it remains TerminationDate. The Sage status is preserved. |
-| Reports To Employee | Preserve source code; resolve the manager engagement by company and date only if unambiguous. |
+| Company Rule, Remuneration Definition Header | Company Rule is the employee type; remuneration is the separate work/pay-schedule dimension. |
+| Employment Type | Legacy alias for Company Rule if that column is absent/blank; no separate field or table is created. Company Rule takes precedence. |
+| Termination Date, Termination Reason | For an active employee, the source end date is stored as PlannedEndDate. For a terminated employee, it remains TerminationDate. New is classified as Active; original Sage status text remains in raw JSON. |
+| Reports To Employee | Preserve source code; resolve the manager engagement by code and date only if unambiguous. |
 | Gender, Racial Group, Disability | Snapshot attributes, when supplied. |
 | Transfer Date or Transfare Date | Optional effective date for a department/cost-centre transfer. |
 
@@ -55,7 +56,7 @@ placeholder national IDs still need review. Ordinary missing-document rules rema
 by both the reader and SQL publication.
 
 An undocumented approver receives an internal PersonId. Later exports reuse only
-the exact company/employee-code/engagement-date binding, preserving that PersonId.
+the exact employee-code/engagement-date binding, preserving that PersonId.
 Names and an unverified Entity Code are not used to merge people across engagements.
 A new engagement or recycled code receives a separate PersonId unless a real
 identity establishes a match. Automatically linking document-free reappointments
@@ -74,11 +75,11 @@ being silently discarded.
 Publish the most complete identified employee baseline first. Then select Employee
 list snapshot, choose the original export as-of date, and enable **Historical
 snapshot — link existing employees only** for an older file. Historical CSVs need
-Employee Code, Company, Date Engaged and Employee Status; names, IDs, DOB,
+Employee Code, Date Engaged and Employee Status; names, IDs, DOB,
 department and other attributes may be absent. No source attributes are invented.
 Historical matching uses the existing engagement binding; supplied passport numbers can be compared without requiring country.
 
-SQL resolves only the exact existing company/code/engagement binding. Unknown
+SQL resolves only the exact existing code/engagement-date binding. Unknown
 bindings or conflicting comparable IDs block the entire publication for review,
 with a source row number. They are not dropped, matched by name, or turned into
 unidentified new people. No historical import updates current Person values,
@@ -108,8 +109,9 @@ unique index are removed; a nonunique passport-number index supports lookup.
 A passport number that matches multiple people requires a known binding or HR
 review, and conflicting supplied identifiers never silently merge people.
 
-After pulling, stop the app and rerun database setup to replace the old SQL
-requirement. The post-deployment script automatically resolves obsolete
+Deploy the matching SQL project to the actual HrConnection database to replace
+the old SQL requirement. See [legacy upgrade](single-company-upgrade.md) for this
+release; the default setup target is a different development database. The post-deployment script automatically resolves obsolete
 MissingPassportCountry findings on unpublished employee Review batches, retaining
 the original findings with resolution timestamps. It releases only affected rows
 with a stored passport and no remaining row or batch errors. A batch becomes
@@ -127,3 +129,14 @@ to find and restore a batch. A deleted file/date re-upload returns that same del
 batch without revalidation or automatic publication. Same-date correction protection
 remains. See [workforce-reporting.md](workforce-reporting.md) for reporting effects
 and confirmed-movement safeguards.
+
+## Canonical status and reporting dates
+
+New, N - New and Active all publish as A / Active. Terminated publishes as T /
+Terminated. Unknown statuses are flagged for HR mapping. A source end date on a
+New or Active employee is a planned end, not an actual termination. No annual
+manual status update is needed to remove New from reports.
+
+The July-start financial year is a UI default only. Historical imports before July
+remain allowed with the existing identity-binding safeguards. Missing DOB never
+requires an invented age; existing person DOB is preserved by historical imports.

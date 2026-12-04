@@ -2,18 +2,21 @@
 
 ## Update and start
 
-Run in Git Bash from the repository root:
+For the existing `(localdb)\MSSQLLocalDB / HrDashboardDb` database, follow the
+[one-time schema upgrade](single-company-upgrade.md) before starting the new app.
+Keep HrConnection on that target. The sequence is backup, isolated checks, legacy
+migration, complete SQL project publication to the same database, then restart.
+
+For a **fresh isolated** setup that intentionally selects the alternate named
+development database:
 
 ```bash
-git pull --ff-only
-bash scripts/setup-hr-database.sh
+bash scripts/setup-hr-database.sh --configure-connection
 bash scripts/setup-hr-access.sh
 dotnet run --project HrDashboard
 ```
 
-The database setup adds the batch-review and overview query procedures, checks them
-in the disposable database, then updates development. Run it after this UI update
-even if the previous database setup already succeeded.
+Existing accounts do not need access setup repeated.
 
 The access setup restores the pinned EF CLI tool and applies the existing Identity
 migrations to DefaultConnection. It prompts locally for an email and password,
@@ -113,10 +116,9 @@ export or share connection strings/passwords for diagnosis.
 - `HR-FILE-READ`: reselect the CSV and retry.
 - `HR-REQUEST`: consult the console entry with the matching reference.
 
-For local database setup errors, stop the app, run
-`bash scripts/setup-hr-database.sh`, and restart it. This restores the HR connection
-setting for this project and deploys the current procedures after the disposable
-checks pass. Production banners omit local setup commands. Infrastructure exception messages,
+For local database errors, verify the actual HrConnection target and publish the
+matching SQL project there. The default setup uses a separate development target
+and preserves your app connection. Follow the upgrade guide for legacy schemas. Production banners omit local setup commands. Infrastructure exception messages,
 connection strings and stack traces are never copied into these banners.
 
 ## Automated and local verification
@@ -135,7 +137,7 @@ this local test.
 1. Publish the identified employee baseline in normal employee-snapshot mode.
 2. Select the complete older employee export and its actual source as-of date.
 3. Enable Historical snapshot to link existing employees without requiring IDs
-   or names in the old file. Company, code, engagement date and status must exist.
+   or names in the old file. Employee code, engagement date and status must exist.
 4. Validate, review and publish. An unknown binding or a conflicting supplied ID
    blocks publication with the row number. Add/resolve the baseline with HR first.
 5. Check the overview's Reporting month control. It compares that month with the
@@ -167,10 +169,10 @@ Passport values are not uppercased or reformatted.
 
 ## Workforce filters and import removal
 
-- Open Employees. Verify company, status, Company Rule, cost centre, department,
+- Open Employees. Verify status, Company Rule, cost centre, department,
   work schedule and remuneration filters. Apply dates/search and check that totals
   count all matches, not only the current 50-row page.
-- Compare last month with this month, then use Now vs last December. A company/month
+- Compare last month with this month, then use Now vs last December. A month
   without an import must be Unavailable; a known empty cohort must show zero.
 - Source type and remuneration labels should appear in the list and profile/history.
   Verify office/shift classification against the explicit labels in workforce-reporting.md.
@@ -209,3 +211,16 @@ a terminated worker process require different fixes. See design-review.md.
 For the selected MSSQLLocalDB/HrDashboardDb target, run disposable SQL validation
 with `bash scripts/setup-hr-database.sh --checks-only`; keep app connection settings
 unchanged and publish the HR schema separately to the working database.
+
+## Single type, canonical status and financial year
+
+- Company must be absent from filters and the employee table; Employee type must
+  show Company Rule. A legacy Employment Type header is a fallback alias only.
+- Import New at one date and Active at a later date. Both snapshots show Active;
+  the raw imports still retain their original values.
+- The current financial year is 2026/27, beginning 1 July 2026. Select another
+  year/date to view older retained snapshots, or enable Show all retained history
+  on an employee profile. No import cutoff is imposed.
+- Backfill a July snapshot missing ID and DOB in Historical mode after the baseline
+  is published. Confirm the same PersonId/EmploymentId is used and DOB is retained.
+  Unknown bindings must require review rather than creating anonymous people.

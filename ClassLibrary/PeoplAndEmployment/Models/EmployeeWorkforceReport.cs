@@ -15,7 +15,6 @@ public sealed class EmployeeWorkforcePeriod
     public int? People { get; set; }
     public int? ActivePeople { get; set; }
     public int? Engagements { get; set; }
-    public int Companies { get; set; }
 }
 
 public sealed class EmployeeWorkforceBreakdown

@@ -10,10 +10,9 @@ BEGIN
         JSON_VALUE(r.NormalizedDataJson, '$.EmployeeCode') EmployeeCode,
         COALESCE(JSON_VALUE(r.NormalizedDataJson, '$.DisplayName'), NULLIF(LTRIM(RTRIM(CONCAT(JSON_VALUE(r.NormalizedDataJson, '$.FirstName'), ' ', JSON_VALUE(r.NormalizedDataJson, '$.LastName')))), '')) DisplayName,
         COALESCE(CONVERT(nvarchar(10), TRY_CONVERT(date, JSON_VALUE(r.NormalizedDataJson, '$.DateEngaged')), 103), JSON_VALUE(r.RawDataJson, '$."Date Engaged"')) DateEngagedText,
-        JSON_VALUE(r.NormalizedDataJson, '$.CompanyName') CompanyName,
         JSON_VALUE(r.NormalizedDataJson, '$.DepartmentName') DepartmentName,
         JSON_VALUE(r.NormalizedDataJson, '$.JobTitleName') JobTitleName,
-        JSON_VALUE(r.NormalizedDataJson, '$.EmploymentTypeName') EmploymentTypeName
+        JSON_VALUE(r.NormalizedDataJson, '$.CompanyRuleName') CompanyRuleName
     FROM hr.EmployeeImportRow r JOIN hr.ImportBatch b ON b.ImportBatchId = r.ImportBatchId
     WHERE r.ImportBatchId = @ImportBatchId AND b.SourceType = 'Employees'
       AND (@Status IS NULL OR r.ValidationStatus = @Status)

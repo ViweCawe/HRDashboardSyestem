@@ -41,3 +41,25 @@ BEGIN CATCH
     IF @@TRANCOUNT > 0 ROLLBACK;
     THROW;
 END CATCH;
+
+-- Refresh missing adjacent comparisons after deploying the current procedures.
+-- Existing valid comparisons retain their IDs/detection dates. This does not rely
+-- on an extended-property flag that a deployment profile might otherwise drop.
+SET XACT_ABORT ON;
+BEGIN TRY
+    BEGIN TRANSACTION;
+    DECLARE @RefreshEmploymentId bigint;
+    DECLARE refresh_types CURSOR LOCAL FAST_FORWARD FOR SELECT EmploymentId FROM hr.Employment ORDER BY EmploymentId;
+    OPEN refresh_types; FETCH NEXT FROM refresh_types INTO @RefreshEmploymentId;
+    WHILE @@FETCH_STATUS=0
+    BEGIN
+        EXEC hr.spEmployeeHistory_RefreshChanges @EmploymentId=@RefreshEmploymentId;
+        FETCH NEXT FROM refresh_types INTO @RefreshEmploymentId;
+    END;
+    CLOSE refresh_types; DEALLOCATE refresh_types;
+    COMMIT;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT>0 ROLLBACK;
+    THROW;
+END CATCH;

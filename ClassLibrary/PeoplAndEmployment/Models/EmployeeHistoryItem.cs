@@ -11,5 +11,4 @@ public sealed class EmployeeHistoryItem
     public string? DepartmentName { get; set; }
     public string? CostCentreName { get; set; }
     public string? JobTitleName { get; set; }
-    public string? EmploymentTypeName { get; set; }
 }

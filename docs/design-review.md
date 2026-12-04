@@ -1,3 +1,8 @@
+> **Current model update:** Company Rule is now the sole employee type; Company
+> and EmploymentType tables/FKs/filters have been removed. New maps to Active.
+> July-start reporting defaults retain older history. Any older multi-company
+> discussion below is superseded by [the upgrade contract](single-company-upgrade.md).
+
 # HR design review — 3 December 2026
 
 Reviewed source baseline: `f4dcb88` on `feature/phase1-hr-foundation`, plus the
@@ -14,7 +19,7 @@ output is available. It is not evidence that selecting a file is publishing data
 | Design requirement | Source assessment | Evidence |
 | --- | --- | --- |
 | PersonId is the person key | Aligned | Person PK; optional ID/passport matching identifiers |
-| Re-employment gets another employee code | Aligned | EmploymentId FK to PersonId; company/code/engagement-date alternate key |
+| Re-employment gets another employee code | Aligned | EmploymentId FK to PersonId; code/engagement-date alternate key |
 | Recycled codes must not merge people | Aligned in publication contract | Exact engagement binding, identity conflicts and overlap rejection in a serializable transaction |
 | Preserve month-by-month status/type/department | Aligned | Unique EmploymentId + SnapshotDate; source batch FK; historical backfill avoids current master overwrite |
 | Trace imports and problems | Aligned | Batch hash/date identity, raw/normalized staging, issues with resolution history |
@@ -25,7 +30,7 @@ output is available. It is not evidence that selecting a file is publishing data
 | Separate hours/leave data | Foundation only, intentionally incomplete | Separate facts/staging/categories/periods; both ingestion choices remain disabled |
 | Roles and import removal | Aligned with implemented policies | HRAdmin mutations, HRReader reads, confirmed-movement guards; deletion is reversible exclusion from reports |
 
-The model contains 24 tables and 39 model SQL sources. Original SSDT entries list
+The model contains 22 tables and 37 model SQL sources. Original SSDT entries list
 all sources explicitly. SSDT and portable validation target Sql150 consistently;
 the dedicated test LocalDB instance can remain version 17. No extra production
 project or API layer is needed for the current server-side Blazor UI.
@@ -69,9 +74,9 @@ supply another real employee export to diagnose this event.
 
 ### Reporting limit: complete cohorts and original labels
 
-Month comparisons use each company's latest published source within that month.
+Month comparisons use the latest published source within that month.
 There is no completeness certification: a partial or terminated-only file must not
-be treated as the whole workforce. Complete exports and matching company coverage
+be treated as the whole workforce. Complete exports and matching export coverage
 are still required; the UI documents this but does not prove it automatically.
 
 Snapshot reference assignments are historical; lookup descriptions and personal

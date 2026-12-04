@@ -87,7 +87,7 @@ unset hr_iis_connection
 For another authentication method, use the approved deployment credentials/tooling;
 do not commit a publish profile containing passwords. Do not run the synthetic
 behaviour harness against the IIS database: it is restricted to disposable tests.
-LocalDB checks run through `bash scripts/setup-hr-database.sh` before deployment;
+LocalDB checks run through `bash scripts/setup-hr-database.sh --checks-only` before deployment;
 they are not an IIS database publisher.
 
 Publish the matching application build using the existing self-contained/folder
@@ -161,3 +161,11 @@ Windows Application/.NET Runtime event if termination continues.
 References for this distinction:
 - [HTTPS port discovery](https://learn.microsoft.com/en-us/aspnet/core/security/enforcing-ssl?view=aspnetcore-10.0#port-configuration)
 - [Visual Studio browser-script debugging options](https://learn.microsoft.com/en-us/visualstudio/javascript/debug-nodejs?view=visualstudio#debug-client-side-script)
+
+## Single-company schema release
+
+On an existing database, apply the [single-company upgrade](single-company-upgrade.md)
+before deploying this app version. Back up and stop the site, run the standalone
+conversion against the actual HrConnection database, then publish the complete
+SQL project there before restarting. The default local setup target is separate.
+Do not change the site connection merely to make it match a setup example.

@@ -9,11 +9,11 @@ replace or downgrade either existing instance.
 
 ## Git Bash setup
 
-From the repository root:
+For a fresh alternate development database, from the repository root:
 
 ```bash
 git pull --ff-only
-bash scripts/setup-hr-database.sh
+bash scripts/setup-hr-database.sh --configure-connection
 ```
 
 The script:
@@ -24,7 +24,7 @@ The script:
 2. Starts the named instance and restores the pinned local SqlPackage tool.
 3. Builds the same SQL sources through the portable validation project and builds
    the real database-check console. The original SSDT project is preserved.
-4. Saves a deployment script and publishes the schema to HrDashboardTests_Local.
+4. Saves a deployment script and publishes the schema to HrDashboardTests_SingleCompany.
 5. Runs the real Dapper/stored-procedure checks with synthetic records. A failure
    stops the script before development publication or connection configuration.
 6. Saves another deployment script and publishes the schema to HrDashboardDev.
@@ -34,7 +34,7 @@ The script:
 The server and database names are fixed to local development/test targets. Possible
 data-loss blocking stays enabled, and objects outside the project are not dropped.
 Deployment SQL files are written to ignored `artifacts/database/`. Test data remains
-in HrDashboardTests_Local for inspection; the script does not copy it to development.
+in HrDashboardTests_SingleCompany for inspection; the script does not copy it to development.
 Do not repurpose these fixed-name databases for real HR records.
 
 ## Manual equivalent
@@ -104,11 +104,19 @@ deleted or automatically upgraded to bypass a version mismatch.
 ## Preserve an existing HR database
 
 The selected working target is `(localdb)\MSSQLLocalDB / HrDashboardDb`. Keep
-HrConnection configured for that target and publish the complete SQL project there
-through the existing deployment workflow. Running setup no longer changes that
+HrConnection configured for that target. For this release, run the standalone
+legacy conversion **before** generating/publishing the complete SQL project there.
+Follow [single-company upgrade](single-company-upgrade.md); it includes backup,
+Git Bash commands, validation and recovery. Running setup no longer changes that
 connection unless --configure-connection is explicitly requested.
 
 Use `bash scripts/setup-hr-database.sh --checks-only` to compile and run the disposable
 SQL checks without publishing HrDashboardDev or changing any app connection. This
 mode still creates/uses only the dedicated test instance/database and synthetic
 fixtures; it does not validate or migrate the working HR database itself.
+
+The disposable database name is new for the single-company schema so earlier
+HrDashboardTests_Local fixtures are not modified. An existing legacy HrDashboardDev
+also needs the explicit conversion before publication; setup does not silently
+remove its old company/type columns or override data-loss guards. Use --checks-only
+when retaining the separate working HrDashboardDb connection.

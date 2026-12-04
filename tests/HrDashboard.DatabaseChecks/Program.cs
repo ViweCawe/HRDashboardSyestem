@@ -3,18 +3,19 @@ using System.Text;
 using System.Text.Json;
 using ClassLibrary.DataAccess;
 using ClassLibrary.ImportAndStaging.Data;
-using ClassLibrary.ImportAndStaging.Services;
 using ClassLibrary.ImportAndStaging.Models;
+using ClassLibrary.ImportAndStaging.Services;
 using ClassLibrary.PeoplAndEmployment.Data;
 using ClassLibrary.PeoplAndEmployment.Models;
+using ClassLibrary.Reporting;
 using Dapper;
 using Microsoft.Data.SqlClient;
 
-// Opt-in runtime checks. Never use the development, Identity or production database.
+// Synthetic fixtures only. Never point this harness at the working HR/Identity DB.
 var setting = Environment.GetEnvironmentVariable("HR_TEST_CONNECTION");
 if (string.IsNullOrWhiteSpace(setting) || !new SqlConnectionStringBuilder(setting).InitialCatalog.StartsWith("HrDashboardTests_", StringComparison.Ordinal))
 {
-    Console.Error.WriteLine("Set HR_TEST_CONNECTION to a disposable database named HrDashboardTests_<suffix> after publishing the SQL project.");
+    Console.Error.WriteLine("Use a disposable HrDashboardTests_<suffix> database with the current schema.");
     return 2;
 }
 var factory = new SqlConnectionFactory(setting);
@@ -22,310 +23,145 @@ var imports = new EmployeeImportRepository(factory);
 var employees = new EmployeeRepository(factory);
 var reader = new EmployeeCsvReader();
 await using var sql = await factory.OpenAsync();
-var tag = Guid.NewGuid().ToString("N")[..12];
-var company = "CHECK" + tag;
-var companyName = "Check Company " + tag;
-var id1 = "PERSON-A-" + tag;
-var id2 = "PERSON-B-" + tag;
-var header = "Employee Code,First Name,Last Name,Date Engaged,Company,Employee Status,ID Number,Termination Date,Termination Reason,Job Title,DEPARTMENT - Department,Employment Type";
-var rows = $"C001,Alex{tag},Example,01/01/2020,{company} - {companyName},T - Terminated,{id1},31/12/2025,END - Ended,A001 - Administrator,OPS - Operations,CON - Contract\n" +
-           $"C002,Alex{tag},Example,01/02/2026,{company} - {companyName},A - Active,{id1},,,A001 - Administrator,OPS - Operations,PERM - Permanent\n" +
-           $"C001,Jordan{tag},Sample,01/03/2026,{company} - {companyName},A - Active,{id2},,,A001 - Administrator,OPS - Operations,CON - Contract";
-var firstDate = new DateTime(2026, 7, 31);
-async Task<ClassLibrary.ImportAndStaging.Models.ImportBatch> Stage(string contents, DateTime date)
+var tag = Guid.NewGuid().ToString("N")[..8];
+string E(string code) => tag + "-" + code;
+string Id(string person) => "SYNTHETIC-" + tag + "-" + person;
+const string Header = "Employee Code,First Name,Last Name,Date Engaged,Employee Status,ID Number,Passport No,Date of Birth,Termination Date,Job Title,DEPARTMENT - Department,COST_CENTRE - Cost Centre,Company Rule,Remuneration Definition Header,Transfer Date";
+string Row(string code, string person, string engaged, string status="A - Active", string end="", string job="J1 - Administrator", string department="OPS - Operations", string rule="PERM - Permanent", string remuneration="SAL - Salaried", string transfer="", string? passport=null)
+    => string.Join(",", new[] { E(code), "Example" + tag, "Person", engaged, status, passport is null ? Id(person) : "N/A", passport ?? "N/A", "1980/01/01", end, job, department, "COST - Operations", rule, remuneration, transfer });
+var july = new DateTime(2026, 7, 31);
+var august = new DateTime(2026, 8, 31);
+async Task<ImportBatch> Stage(string csv, DateTime date, bool historical=false)
+    => await imports.StageAsync("synthetic.csv", Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(csv))), date, "database-checks", reader.Read(csv,date,isHistorical:historical), isHistorical:historical);
+void Check(bool valid, string message)
 {
-    var preview = reader.Read(contents, date);
-    var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(contents)));
-    return await imports.StageAsync("database-check.csv", hash, date, "database-checks", preview);
-}
-async Task<int> EngagementCount() => await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.Employment e JOIN hr.Company c ON c.CompanyId=e.CompanyId WHERE c.Code=@company", new { company });
-async Task<int> SnapshotCount() => await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.EmployeeSnapshot s JOIN hr.Employment e ON e.EmploymentId=s.EmploymentId JOIN hr.Company c ON c.CompanyId=e.CompanyId WHERE c.Code=@company", new { company });
-void Check(bool condition, string message)
-{
-    if (!condition) throw new InvalidOperationException(message);
+    if (!valid) throw new InvalidOperationException(message);
     Console.WriteLine("PASS " + message);
 }
-async Task Rejected(long batchId, string expectedReason, string message)
+async Task Rejected(Func<Task> operation, string expected, string message)
 {
-    try { await imports.PublishAsync(batchId); }
-    catch (SqlException ex) when (ex.Number == 50001 && ex.Message.Contains(expectedReason, StringComparison.OrdinalIgnoreCase)) { Console.WriteLine("PASS " + message); return; }
+    try { await operation(); }
+    catch (SqlException ex) when (ex.Number==50001 && ex.Message.Contains(expected,StringComparison.OrdinalIgnoreCase)) { Console.WriteLine("PASS " + message); return; }
     throw new InvalidOperationException(message);
 }
-var first = await Stage(header + "\n" + rows, firstDate);
-Check(first.Status == "Staged", "Valid employee file stages successfully");
-var stagedSummary = await imports.GetBatchAsync(first.ImportBatchId);
-Check(stagedSummary is { RowCount: 3, ValidRowCount: 3, IssueCount: 0 }, "Batch review summarises validated employee records");
-var previewRows = await imports.GetRowsAsync(first.ImportBatchId, 0, 50, "Valid");
-Check(previewRows.Count == 3 && previewRows[0].SourceRowNumber == 2, "Batch preview returns source rows in order");
-Check((await imports.GetRowsAsync(first.ImportBatchId, 1, 1)).Count == 1, "Batch preview supports paging");
+Task<int> People() => sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.Person");
+Task<int> Snapshots() => sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.EmployeeSnapshot");
+var firstCsv = Header + "\n" + Row("C1","P1","2020/01/01","T - Terminated","2025/12/31",rule:"CON - Contract") + "\n" +
+    Row("C2","P1","2026/02/01","N - New",rule:"LEARN - Learner",remuneration:"SHIFT - Salaried 0.5") + "\n" + Row("C1","P2","2026/03/01",rule:"SEAS - Seasonal");
+var first = await Stage(firstCsv,july);
 await imports.PublishAsync(first.ImportBatchId);
-Check((await imports.GetBatchAsync(first.ImportBatchId))?.PublishedRowCount == 3, "Published batch review shows published records");
-Check(await EngagementCount() == 3, "New codes create separate engagements and recycled codes do not collapse them");
-var people = await sql.ExecuteScalarAsync<int>("SELECT COUNT(DISTINCT e.PersonId) FROM hr.Employment e JOIN hr.Company c ON c.CompanyId=e.CompanyId WHERE c.Code=@company", new { company });
-Check(people == 2, "Re-employed person keeps one PersonId while the recycled-code holder has a different PersonId");
-Check(await SnapshotCount() == 3, "Baseline contains one snapshot per engagement");
-var duplicate = await Stage(header + "\n" + rows, firstDate);
-Check(duplicate.ImportBatchId == first.ImportBatchId, "Exact file/date reimport returns the original batch");
-await imports.PublishAsync(duplicate.ImportBatchId);
-Check(await EngagementCount() == 3 && await SnapshotCount() == 3, "Republishing creates no duplicate engagements or snapshots");
-var laterRows = rows.Replace($"C002,Alex{tag},Example,01/02/2026,{company} - {companyName},A - Active,{id1},,,A001 - Administrator", $"C002,Alex{tag},Example,01/02/2026,{company} - {companyName},A - Active,{id1},,,M001 - Manager");
-var later = await Stage(header + "\n" + laterRows, firstDate.AddMonths(1));
-await imports.PublishAsync(later.ImportBatchId);
-var employmentId = await sql.ExecuteScalarAsync<long>("SELECT e.EmploymentId FROM hr.Employment e JOIN hr.Company c ON c.CompanyId=e.CompanyId WHERE c.Code=@company AND e.EmployeeCode='C002'", new { company });
-var overview = await employees.GetOverviewAsync(employmentId);
-Check(overview is { Engagements.Count: 2, History.Count: 2 }, "Overview links both engagements and retains both snapshots");
-Check(overview!.Changes.Any(c => c.FieldName == "Job title" && c.OldValue == "Administrator" && c.NewValue == "Manager" && !c.IsConfirmed && c.EffectiveDate is null), "Job-title change has readable values and is not labelled a confirmed promotion");
-var list = await employees.GetAsync(firstDate, "Alex" + tag);
-var asOfRecords = list.Where(e => e.CompanyName == companyName).ToArray();
-Check(asOfRecords.Length == 2 && asOfRecords.Any(e => e.EmploymentId == employmentId) && asOfRecords.All(e => e.JobTitleName == "Administrator"), "As-of query returns both engagements using the earlier job title");
-var beforePeople = await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.Person");
-var overlap = header + $"\nC001,Another,Person,01/10/2026,{company} - {companyName},A - Active,PERSON-C-{tag},,,A001 - Administrator,OPS - Operations,CON - Contract";
-var bad = await Stage(overlap, new DateTime(2026, 10, 31));
-await Rejected(bad.ImportBatchId, "overlaps an existing engagement", "Overlapping recycled code is rejected");
-Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.Person") == beforePeople && await EngagementCount() == 3, "Failed publication rolls back newly inserted people and engagements");
-var correction = await Stage(header + "\n" + laterRows.Replace("Alex", "Changed"), firstDate.AddMonths(1));
-await Rejected(correction.ImportBatchId, "already has a snapshot for that date", "Different file cannot silently replace an existing same-date snapshot");
-Check(await sql.ExecuteScalarAsync<string>("SELECT FirstName FROM hr.Person WHERE NationalId=@id1", new { id1 }) == "Alex" + tag && await SnapshotCount() == 6, "Rejected correction rolls back personal details and preserves all snapshots");
-var older = await Stage(header + "\n" + rows, firstDate.AddDays(-1));
-await Rejected(older.ImportBatchId, "older export cannot overwrite", "Older export cannot overwrite newer history");
-var invalid = await Stage(header + $"\nBAD,Missing,Identity,01/01/2026,{company} - {companyName},A - Active,,,,A001 - Administrator,OPS - Operations,CON - Contract", firstDate);
-Check(invalid.Status == "Review" && (await imports.GetIssuesAsync(invalid.ImportBatchId)).Count > 0, "Invalid source rows remain staged with review issues");
-await Rejected(invalid.ImportBatchId, "Resolve the source validation errors", "Validation errors block publication");
-var dashboard = await imports.GetDashboardAsync();
-Check(dashboard.EmployeeRecords >= 3 && dashboard.PublishedImports >= 2, "Workspace totals reflect persisted records and imports");
-Check((await imports.GetBatchAsync(invalid.ImportBatchId)) is { InvalidRowCount: 1, IssueCount: > 0 }, "Invalid batch review reports blocked rows and issues");
+var c2 = await sql.ExecuteScalarAsync<long>("SELECT EmploymentId FROM hr.Employment WHERE EmployeeCode=@code AND DateEngaged='20260201'",new { code=E("C2") });
+var oldC1 = await sql.ExecuteScalarAsync<long>("SELECT EmploymentId FROM hr.Employment WHERE EmployeeCode=@code AND DateEngaged='20200101'",new { code=E("C1") });
+Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(DISTINCT PersonId) FROM hr.Employment WHERE EmployeeCode IN (@c1,@c2)",new { c1=E("C1"),c2=E("C2") })==2,
+    "Reappointments share PersonId while a recycled employee code belongs to a different person");
+Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.EmployeeSnapshot s JOIN hr.EmployeeStatus es ON es.EmployeeStatusId=s.EmployeeStatusId WHERE s.SourceBatchId=@id AND es.Code='A'",new { id=first.ImportBatchId })==2
+    && await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.EmployeeStatus WHERE Code NOT IN ('A','T')")==0,
+    "New is stored as Active; only Active and Terminated are operational statuses");
+Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.EmployeeImportRow WHERE ImportBatchId=@id AND JSON_VALUE(RawDataJson,'$.\"Employee Status\"')='N - New' AND JSON_VALUE(NormalizedDataJson,'$.EmployeeStatusCode')='A'",new { id=first.ImportBatchId })==1,
+    "Original New source status is retained in raw import evidence");
+var beforeSnapshots=await Snapshots();
+var duplicate=await Stage(firstCsv,july); await imports.PublishAsync(duplicate.ImportBatchId);
+Check(duplicate.ImportBatchId==first.ImportBatchId && await Snapshots()==beforeSnapshots,"Exact file/date reimport and republication are idempotent");
+Check((await imports.GetBatchAsync(first.ImportBatchId)) is { PublishedRowCount:3,IssueCount:0 }
+    && (await imports.GetRowsAsync(first.ImportBatchId,pageSize:1)).Count==1,"Batch review and paging describe persisted records without identity fields");
 
-// Simulate the earlier parser rejecting yyyy/MM/dd, then revalidate the exact
-// same bytes after upgrading. No private export is used in these fixtures.
-EmployeeImportPreview LegacyDateResult(EmployeeImportPreview current)
-{
-    var source = current.Rows.Single();
-    var record = JsonSerializer.Deserialize<EmployeeImportRecord>(source.NormalizedDataJson)!;
-    record.DateEngaged = null;
-    return new([source with { NormalizedDataJson = JsonSerializer.Serialize(record), ValidationStatus = "Invalid" }],
-        [..current.Issues,
-            new() { SourceRowNumber = 2, SourceField = "Date Engaged", RuleCode = "InvalidDate", Message = "Legacy date format issue", Severity = "Error" },
-            new() { SourceRowNumber = 2, SourceField = "Date Engaged", RuleCode = "Required", Message = "Legacy duplicate required issue", Severity = "Error" }]);
-}
-var yearFirstCsv = header + $"\nDATE01,YearFirst,Example,2026/07/01,{company} - {companyName},A - Active,YEAR-ID-{tag},,,A001 - Administrator,OPS - Operations,CON - Contract";
-var currentDates = reader.Read(yearFirstCsv, firstDate);
-var dateHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(yearFirstCsv)));
-var legacy = await imports.StageAsync("year-first.csv", dateHash, firstDate, "database-checks", LegacyDateResult(currentDates));
-var sourceRowId = await sql.ExecuteScalarAsync<long>("SELECT StagingRowId FROM hr.EmployeeImportRow WHERE ImportBatchId=@id", new { id = legacy.ImportBatchId });
-Check(legacy.Status == "Review" && (await imports.GetIssuesAsync(legacy.ImportBatchId)).Count == 2, "Earlier date-format failure remains an unpublished review batch");
-var revalidated = await imports.StageAsync("year-first.csv", dateHash, firstDate, "database-checks", currentDates);
-Check(revalidated.ImportBatchId == legacy.ImportBatchId && revalidated.Status == "Staged" && (await imports.GetIssuesAsync(legacy.ImportBatchId)).Count == 0, "Same file revalidation clears obsolete date errors without creating another batch");
-Check(await sql.ExecuteScalarAsync<long>("SELECT StagingRowId FROM hr.EmployeeImportRow WHERE ImportBatchId=@id AND RawDataJson=@raw", new { id = legacy.ImportBatchId, raw = currentDates.Rows[0].RawDataJson }) == sourceRowId
-    && await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.ImportIssue WHERE ImportBatchId=@id AND ResolvedOn IS NOT NULL", new { id = legacy.ImportBatchId }) == 2,
-    "Revalidation preserves the original source row and earlier issue history");
-await imports.PublishAsync(revalidated.ImportBatchId);
-await imports.StageAsync("year-first.csv", dateHash, firstDate, "database-checks", LegacyDateResult(currentDates));
-Check((await imports.GetBatchAsync(revalidated.ImportBatchId)) is { Status: "Published", PublishedRowCount: 1, IssueCount: 0 }, "Revalidation never changes published rows even if another parser supplies different results");
+var nextCsv=Header+"\n"+Row("C1","P1","2020/01/01","T - Terminated","2025/12/31",rule:"CON - Contract")+"\n"+
+    Row("C2","P1","2026/02/01",job:"J2 - Manager",department:"RET - Retail",transfer:"2026/08/15")+"\n"+Row("C1","P2","2026/03/01","T - Terminated","2026/08/15",rule:"SEAS - Seasonal");
+var next=await Stage(nextCsv,august); await imports.PublishAsync(next.ImportBatchId);
+var overview=await employees.GetOverviewAsync(c2);
+Check(overview is { Engagements.Count:2,History.Count:2 } && overview.Employee.CompanyRuleName=="Permanent",
+    "Company Rule is the single employee type in current records and linked history");
+Check(overview!.Changes.Any(c=>c.FieldName=="Job title" && c.OldValue=="Administrator" && c.NewValue=="Manager" && !c.IsConfirmed),"A changed job title is not fabricated into a confirmed promotion");
+Check(overview.Changes.Any(c=>c.FieldName=="Department" && c.IsConfirmed && c.EffectiveDate==new DateTime(2026,8,15)),"A source transfer date confirms a valid adjacent department change");
+var query=new EmployeeWorkforceQuery { AsOfDate=august,CompareDate=july,Search=tag,PageSize=1 };
+var report=await employees.GetWorkforceAsync(query);
+Check(report.Employees.Count==1 && report.Periods.Single(p=>!p.IsComparison) is { People:2,ActivePeople:1,Engagements:3 }
+    && report.Periods.Single(p=>p.IsComparison).ActivePeople==2,"Workforce totals cover the full population beyond the page and use dated statuses");
+Check(!report.Options.Any(o=>o.Dimension=="Company") && report.Breakdowns.Any(g=>g.Dimension=="CompanyRule" && g.IsComparison && g.Name=="Learner" && g.People==1),"Company selection is removed and historical learner classifications are retained");
+var active=await sql.ExecuteScalarAsync<int>("SELECT EmployeeStatusId FROM hr.EmployeeStatus WHERE Code='A'");
+var permanent=await sql.ExecuteScalarAsync<int>("SELECT CompanyRuleId FROM hr.CompanyRule WHERE Code='PERM'");
+var retail=await sql.ExecuteScalarAsync<int>("SELECT DepartmentId FROM hr.Department WHERE Code='RET'");
+var centre=await sql.ExecuteScalarAsync<int>("SELECT CostCentreId FROM hr.CostCentre WHERE Code='COST'");
+var salary=await sql.ExecuteScalarAsync<int>("SELECT RemunerationDefinitionId FROM hr.RemunerationDefinition WHERE Code='SAL'");
+var filtered=await employees.GetWorkforceAsync(query with { StatusId=active,CompanyRuleId=permanent,DepartmentId=retail,CostCentreId=centre,RemunerationDefinitionId=salary,WorkPatternId=1 });
+Check(filtered.Periods.Single(p=>!p.IsComparison).People==1 && filtered.Periods.Single(p=>p.IsComparison).People==0,"All filters combine identically in both periods; a known empty cohort is zero");
+Check((await employees.GetWorkforceAsync(query with { AsOfDate=new DateTime(2040,1,31) })).Periods.Single(p=>!p.IsComparison).People is null,"A missing imported month is unavailable rather than carried forward");
+var months=await employees.GetMonthlyCountsAsync(august,FinancialYear.Start(august));
+Check(months[0].ActivePeople>=2 && months[1].ActivePeople>=1,"Home monthly summaries include New as Active through the canonical snapshots");
+var originalDob=await sql.ExecuteScalarAsync<DateTime>("SELECT DateOfBirth FROM hr.Person WHERE NationalId=@id",new { id=Id("P1") });
+const string HistoricalHeader="Employee Code,Date Engaged,Employee Status,Company Rule";
+var historic=await Stage(HistoricalHeader+"\n"+E("C2")+",2026/02/01,New,LEARN - Learner",new DateTime(2026,6,30),true);
+await imports.PublishAsync(historic.ImportBatchId);
+Check((await employees.GetOverviewAsync(c2))?.History.Count==3 && (await employees.GetOverviewAsync(c2,historyFromDate:new DateTime(2026,7,1)))?.History.Count==2,
+    "July history filtering hides older snapshots without deleting them");
+Check(await sql.ExecuteScalarAsync<DateTime>("SELECT DateOfBirth FROM hr.Person WHERE NationalId=@id",new { id=Id("P1") })==originalDob
+    && await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.EmployeeImportRow WHERE ImportBatchId=@id AND JSON_VALUE(NormalizedDataJson,'$.NationalId') IS NULL AND JSON_VALUE(NormalizedDataJson,'$.DateOfBirth') IS NULL",new { id=historic.ImportBatchId })==1,
+    "Old snapshots without ID, company or DOB bind existing employment and preserve master DOB without fabrication");
+var december=await Stage(HistoricalHeader+"\n"+E("C1")+",2020/01/01,New,SEAS - Seasonal",new DateTime(2025,12,31),true);
+await imports.PublishAsync(december.ImportBatchId);
+Check((await employees.GetOverviewAsync(oldC1,historyFromDate:new DateTime(2026,7,1)))?.History.Count==1
+    && (await employees.GetOverviewAsync(oldC1))?.History.Count==2,"Previous-financial-year history is retained and available on explicit selection");
+var backfill=await Stage(HistoricalHeader+"\n"+E("C2")+",2026/02/01,Active,PERM - Permanent",new DateTime(2026,8,1),true);
+await Rejected(()=>imports.PublishAsync(backfill.ImportBatchId),"confirmed movement comparison","Historical backfill cannot rewrite confirmed transfer evidence");
+var unknown=await Stage(HistoricalHeader+"\n"+E("UNKNOWN")+",2020/01/01,Active,PERM - Permanent",july,true);
+await Rejected(()=>imports.PublishAsync(unknown.ImportBatchId),"no existing code/engagement-date match","Unidentified historical people are not created or matched by names");
+var conflicting=await Stage(HistoricalHeader+",ID Number\n"+E("C2")+",2026/02/01,Active,PERM - Permanent,WRONG-ID",new DateTime(2026,5,31),true);
+await Rejected(()=>imports.PublishAsync(conflicting.ImportBatchId),"identity details conflict","Comparable identities on historical files must match the bound person");
+var beforePeople=await People();
+var overlap=await Stage(Header+"\n"+Row("C2","OTHER","2026/09/01"),new DateTime(2026,9,30));
+await Rejected(()=>imports.PublishAsync(overlap.ImportBatchId),"overlaps an existing engagement","Recycled employee-code overlaps are rejected");
+Check(await People()==beforePeople,"Failed publication rolls back newly created people");
+var correction=await Stage(nextCsv.Replace("J2 - Manager","J3 - Director"),august);
+await Rejected(()=>imports.PublishAsync(correction.ImportBatchId),"already has a snapshot for that date","Another file cannot overwrite a published same-date snapshot");
+var oldNormal=await Stage(firstCsv,new DateTime(2026,7,30));
+await Rejected(()=>imports.PublishAsync(oldNormal.ImportBatchId),"older export cannot overwrite","Normal imports cannot overwrite current master details with older files");
+var invalid=await Stage(Header+"\n"+Row("NOID","P3","2020/01/01").Replace(Id("P3"),"N/A"),july);
+Check(invalid.Status=="Review" && (await imports.GetIssuesAsync(invalid.ImportBatchId)).Any(i=>i.RuleCode=="MissingIdentity"),"Missing identities remain staged for review");
+await Rejected(()=>imports.PublishAsync(invalid.ImportBatchId),"Resolve the source validation errors","Review errors block publication");
 
-var partialCsv = yearFirstCsv.Replace("DATE01", "DATE02").Replace("YEAR-ID-" + tag, "");
-var partialDates = reader.Read(partialCsv, firstDate);
-var partialHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(partialCsv)));
-var partial = await imports.StageAsync("remaining-issue.csv", partialHash, firstDate, "database-checks", LegacyDateResult(partialDates));
-var revisedPartial = await imports.StageAsync("remaining-issue.csv", partialHash, firstDate, "database-checks", partialDates);
-var remaining = await imports.GetIssuesAsync(partial.ImportBatchId);
-Check(revisedPartial.Status == "Review" && remaining.Count == 1 && remaining[0].RuleCode == "MissingIdentity", "Revalidation removes obsolete date errors while preserving other publication blockers");
-var issueCount = await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.ImportIssue WHERE ImportBatchId=@id", new { id = partial.ImportBatchId });
-await imports.StageAsync("remaining-issue.csv", partialHash, firstDate, "database-checks", partialDates);
-Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.ImportIssue WHERE ImportBatchId=@id", new { id = partial.ImportBatchId }) == issueCount, "Identical review results do not duplicate validation history");
-try
-{
-    var tampered = partialDates.Rows[0] with { RawDataJson = partialDates.Rows[0].RawDataJson.Replace("YearFirst", "Changed") };
-    await imports.StageAsync("remaining-issue.csv", partialHash, firstDate, "database-checks", new([tampered], partialDates.Issues));
-    throw new InvalidOperationException("A revalidation changed the original source rows.");
-}
-catch (SqlException ex) when (ex.Number == 50001 && ex.Message.Contains("retain the original unpublished source rows", StringComparison.Ordinal))
-{
-    Check((await imports.GetIssuesAsync(partial.ImportBatchId)).Count == 1, "Changed raw rows cannot replace a review batch under the same file hash");
-}
-// HR supplies planned contract ends while status remains Active. Unused identity
-// fields contain N/A; these values must never be stored as person match keys.
-var planHeader = header + ",Passport No,Passport Country Code";
-var planId = "PLAN-ID-" + tag;
-var planPassport = "PLAN-PASS-" + tag;
-var planRow = $"CON01,Plan{tag},Example,2026/07/01,{company} - {companyName},A - Active,{planId},2026/09/30,END - Contract end,A001 - Administrator,OPS - Operations,CON - Contract,N/A,N/A";
-var passportRow = $"PASS01,Plan{tag},Passport,2026/07/01,{company} - {companyName},A - Active,N/A,2026/09/30,END - Contract end,A001 - Administrator,OPS - Operations,CON - Contract,{planPassport},ZA";
-var planned = await Stage(planHeader + "\n" + planRow + "\n" + passportRow, firstDate);
-await imports.PublishAsync(planned.ImportBatchId);
-Check((await imports.GetBatchAsync(planned.ImportBatchId))?.PublishedRowCount == 2, "Active employees with planned end dates and unused N/A identities publish successfully");
-Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.Person WHERE NationalId=@planId AND PassportNumber IS NULL AND PassportCountryCode IS NULL", new { planId }) == 1,
-    "An ID-based person never stores unused passport N/A as a match key");
-Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.Person WHERE PassportNumber=@planPassport AND PassportCountryCode='ZA' AND NationalId IS NULL", new { planPassport }) == 1,
-    "A passport-based person never stores unused ID N/A as a match key");
-var planRecords = (await employees.GetAsync(firstDate, "Plan" + tag)).Where(e => e.CompanyName == companyName).ToArray();
-Check(planRecords.Length == 2 && planRecords.All(e => e.StatusName == "Active" && e.PlannedEndDate == new DateTime(2026, 9, 30) && e.TerminationDate is null),
-    "As-of records retain Active status with planned dates and no actual termination");
-var earlyRecycle = header + $"\nCON01,Another,Holder,2026/10/01,{company} - {companyName},A - Active,EARLY-{tag},,,A001 - Administrator,OPS - Operations,CON - Contract";
-var early = await Stage(earlyRecycle, new DateTime(2026, 10, 31));
-await Rejected(early.ImportBatchId, "overlaps an existing engagement", "A planned end does not release an active employee code for recycling");
-var renewal = await Stage(planHeader + "\n" + planRow.Replace("2026/09/30", "2026/11/30"), firstDate.AddMonths(1));
-await imports.PublishAsync(renewal.ImportBatchId);
-var planEmploymentId = planRecords.Single(e => e.EmployeeCode == "CON01").EmploymentId;
-var renewed = await employees.GetOverviewAsync(planEmploymentId);
-Check(renewed is { History.Count: 2 } && renewed.Employee.PlannedEndDate == new DateTime(2026, 11, 30)
-    && renewed.Changes.Any(c => c.FieldName == "Planned end date" && c.OldValue == "2026-09-30" && c.NewValue == "2026-11-30"),
-    "An extended planned end has its own readable change and retains both snapshots");
-var terminatedPlan = await Stage(planHeader + "\n" + planRow.Replace("A - Active", "T - Terminated").Replace("2026/09/30", "2026/11/30"), new DateTime(2026, 11, 30));
-await imports.PublishAsync(terminatedPlan.ImportBatchId);
-var ended = await employees.GetOverviewAsync(planEmploymentId);
-Check(ended is { History.Count: 3 } && ended.Employee.StatusName == "Terminated" && ended.Employee.PlannedEndDate is null
-    && ended.Employee.TerminationDate == new DateTime(2026, 11, 30), "A subsequent Sage termination records the actual end and preserves earlier planned history");
-Check((await employees.GetAsync(firstDate, "Plan" + tag)).Any(e => e.EmploymentId == planEmploymentId && e.StatusName == "Active"
-    && e.PlannedEndDate == new DateTime(2026, 9, 30) && e.TerminationDate is null), "Earlier as-of reporting keeps the original active planned-end snapshot after termination");
-// ESS_APPR approvers are the only HR-approved missing-document exception.
-var approverHeader = header + ",Company Rule";
-var approverCells = new[] { "CNS01", "Approver" + tag, "Example", "2026/07/01", company + " - " + companyName,
-    "A - Active", "N/A", "", "", "A001 - Administrator", "OPS - Operations", "", "4 - ESS_APPR - ESS Approvers" };
-var approverCsv = approverHeader + "\n" + string.Join(',', approverCells);
-var approverPreview = reader.Read(approverCsv, firstDate);
-var approverHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(approverCsv)));
-var oldApproverPreview = new EmployeeImportPreview([approverPreview.Rows[0] with { ValidationStatus = "Invalid" }],
-    [new() { SourceRowNumber = 2, SourceField = "ID Number", RuleCode = "MissingIdentity", Message = "Earlier missing identity rule", Severity = "Error" }]);
-var oldApprover = await imports.StageAsync("approver.csv", approverHash, firstDate, "database-checks", oldApproverPreview);
-var approver = await Stage(approverCsv, firstDate);
-Check(approver.ImportBatchId == oldApprover.ImportBatchId && approver.Status == "Staged", "An existing ESS approver review batch revalidates under the approved identity exception");
-await imports.PublishAsync(approver.ImportBatchId);
-var approverPerson = await sql.ExecuteScalarAsync<long>("SELECT e.PersonId FROM hr.Employment e JOIN hr.Company c ON c.CompanyId=e.CompanyId WHERE c.Code=@company AND e.EmployeeCode='CNS01'", new { company });
-Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.Person WHERE PersonId=@approverPerson AND NationalId IS NULL AND PassportNumber IS NULL", new { approverPerson }) == 1,
-    "A document-free ESS approver receives an internal PersonId without an invented identity");
-var approverLater = await Stage(approverCsv, firstDate.AddMonths(1));
-await imports.PublishAsync(approverLater.ImportBatchId);
-Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.Employment e JOIN hr.Company c ON c.CompanyId=e.CompanyId WHERE c.Code=@company AND e.EmployeeCode='CNS01' AND e.PersonId=@approverPerson", new { company, approverPerson }) == 1,
-    "Repeated document-free approver exports reuse the same person and engagement");
-var anotherApprover = await Stage(approverCsv.Replace("CNS01", "CNS02"), firstDate.AddMonths(1));
-await imports.PublishAsync(anotherApprover.ImportBatchId);
-Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(DISTINCT e.PersonId) FROM hr.Employment e JOIN hr.Company c ON c.CompanyId=e.CompanyId WHERE c.Code=@company AND e.EmployeeCode IN ('CNS01','CNS02')", new { company }) == 2,
-    "Identical names on different undocumented approver engagements do not merge people");
-var ordinaryMissingCsv = approverCsv.Replace("CNS01", "CNSBAD").Replace("4 - ESS_APPR - ESS Approvers", "1 - MP - Monthly Permanent");
-var ordinaryMissing = reader.Read(ordinaryMissingCsv, firstDate);
-var forgedValid = new EmployeeImportPreview([ordinaryMissing.Rows[0] with { ValidationStatus = "Valid" }], []);
-var ordinaryBatch = await imports.StageAsync("ordinary-no-id.csv", Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(ordinaryMissingCsv))), firstDate, "database-checks", forgedValid);
-await Rejected(ordinaryBatch.ImportBatchId, "no reliable person identifier", "SQL publication enforces the missing-ID exception even if client validation is bypassed");
-var noCountryPassportCsv = approverHeader + ",Passport No\n" + string.Join(',', approverCells).Replace("CNS01", "CNSPASS") + ",NO-COUNTRY-" + tag;
-var passportBatch = await Stage(noCountryPassportCsv, firstDate);
-await imports.PublishAsync(passportBatch.ImportBatchId);
-Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.Person WHERE PassportNumber=@number AND PassportCountryCode IS NULL", new { number = "NO-COUNTRY-" + tag }) == 1,
-    "An HR-validated approver passport publishes without an issuing country");
-var verifiedApprover = await Stage(approverCsv.Replace(",N/A,", ",VERIFIED-" + tag + ","), new DateTime(2026, 9, 15));
-await imports.PublishAsync(verifiedApprover.ImportBatchId);
-Check(await sql.ExecuteScalarAsync<string>("SELECT NationalId FROM hr.Person WHERE PersonId=@approverPerson", new { approverPerson }) == "VERIFIED-" + tag,
-    "A later verified identifier enriches the same ESS approver person for that engagement");
-var endedApproverCells = (string[])approverCells.Clone(); endedApproverCells[5] = "T - Terminated"; endedApproverCells[7] = "2026/09/30";
-var endedApprover = await Stage(approverHeader + "\n" + string.Join(',', endedApproverCells), new DateTime(2026, 9, 30));
-await imports.PublishAsync(endedApprover.ImportBatchId);
-var recycledApproverCells = (string[])approverCells.Clone(); recycledApproverCells[3] = "2026/10/01";
-var recycledApprover = await Stage(approverHeader + "\n" + string.Join(',', recycledApproverCells), new DateTime(2026, 10, 31));
-await imports.PublishAsync(recycledApprover.ImportBatchId);
-Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(DISTINCT e.PersonId) FROM hr.Employment e JOIN hr.Company c ON c.CompanyId=e.CompanyId WHERE c.Code=@company AND e.EmployeeCode='CNS01'", new { company }) == 2,
-    "A recycled undocumented approver code gets a separate PersonId for its new engagement");
-// Historical files can lack identity/name/attribute columns. Bind only an exact
-// already identified engagement, without rewriting current person/employment data.
-var historicalCompany = "HIST" + tag;
-var historicalCompanyCell = historicalCompany + " - Historical test company";
-var historicalId = "HIST-ID-" + tag;
-var currentMonth = new DateTime(2026, 11, 30);
-var historyBaseline = header + $"\nH001,Current{tag},Name,2020/01/01,{historicalCompanyCell},A - Active,{historicalId},2026/12/31,END - Planned,JH{tag} - Current Manager,EXEC - Executive,PERM - Permanent" +
-    $"\nH002,Second{tag},Name,2020/03/01,{historicalCompanyCell},T - Terminated,HIST-OTHER-{tag},2026/11/15,END - Ended,JH{tag} - Current Manager,OPS - Operations,PERM - Permanent";
-var currentBaseline = await Stage(historyBaseline, currentMonth);
-await imports.PublishAsync(currentBaseline.ImportBatchId);
-var historicalEmployment = await sql.ExecuteScalarAsync<long>("SELECT e.EmploymentId FROM hr.Employment e JOIN hr.Company c ON c.CompanyId=e.CompanyId WHERE c.Code=@historicalCompany AND e.EmployeeCode='H001'", new { historicalCompany });
-async Task<ImportBatch> Historical(string csv, DateTime date)
-    => await imports.StageAsync("historical-check.csv", Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(csv))), date, "database-checks", reader.Read(csv, date, isHistorical: true), isHistorical: true);
-var oldHeader = "Employee Code,Company,Date Engaged,Employee Status,First Name,Last Name,DEPARTMENT - Department";
-var septemberCsv = oldHeader + $"\nH001,{historicalCompanyCell},2020/01/01,A - Active,Former,OlderName,RET - Retail\nH002,{historicalCompanyCell},2020/03/01,A - Active,Former,OtherName,OPS - Old Operations";
-var failedOldMode = await Stage(septemberCsv, new DateTime(2026, 9, 30));
-var september = await Historical(septemberCsv, new DateTime(2026, 9, 30));
-Check(failedOldMode.Status == "Review" && september.Status == "Staged" && september.ImportBatchId == failedOldMode.ImportBatchId
-    && (await imports.GetBatchAsync(september.ImportBatchId))?.IsHistorical == true, "An older missing-ID file can be explicitly revalidated as a historical snapshot in the same batch");
-await imports.PublishAsync(september.ImportBatchId);
-Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.Employment e JOIN hr.Person p ON p.PersonId=e.PersonId WHERE e.EmploymentId=@historicalEmployment AND p.NationalId=@historicalId AND p.FirstName=@currentName AND e.TerminationDate IS NULL AND e.PlannedEndDate='20261231'", new { historicalEmployment, historicalId, currentName = "Current" + tag }) == 1,
-    "Historical backfill preserves the identified person and latest engagement end details");
-var oldMinimalHeader = "Employee Code,Company,Date Engaged,Employee Status";
-var octoberCsv = oldMinimalHeader + $"\nH001,{historicalCompanyCell},2020/01/01,A - Active\nH002,{historicalCompanyCell},2020/03/01,A - Active";
-var october = await Historical(octoberCsv, new DateTime(2026, 10, 31));
-await imports.PublishAsync(october.ImportBatchId);
-Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.EmployeeSnapshot WHERE EmploymentId=@historicalEmployment AND SnapshotDate='20261031' AND DepartmentId IS NULL AND JobTitleId IS NULL AND EmploymentTypeId IS NULL", new { historicalEmployment }) == 1,
-    "Missing historical columns remain unknown rather than being filled from today's employee data");
-Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.EmployeeImportRow WHERE ImportBatchId=@id AND JSON_VALUE(NormalizedDataJson,'$.NationalId') IS NULL AND JSON_VALUE(RawDataJson,'$.\"ID Number\"') IS NULL", new { id = october.ImportBatchId }) == 2,
-    "Historical rows retain their original missing-ID source shape without fabricated identities");
-var currentOverview = await employees.GetOverviewAsync(historicalEmployment);
-Check(currentOverview is { History.Count: 3 } && currentOverview.Employee.SnapshotDate == currentMonth && currentOverview.Employee.DepartmentName == "Executive",
-    "The latest employee view remains current after inserting older snapshots");
-Check(await sql.ExecuteScalarAsync<int>("WITH pairs AS (SELECT SnapshotId,LAG(SnapshotId) OVER (ORDER BY SnapshotDate) PreviousId FROM hr.EmployeeSnapshot WHERE EmploymentId=@historicalEmployment) SELECT COUNT(*) FROM hr.EmploymentChange c JOIN pairs p ON p.SnapshotId=c.NewSnapshotId WHERE c.EmploymentId=@historicalEmployment AND c.PreviousSnapshotId<>p.PreviousId", new { historicalEmployment }) == 0,
-    "Backfill between two snapshots repairs unconfirmed changes to compare adjacent dates");
-var monthCounts = await employees.GetMonthlyCountsAsync(currentMonth, historicalCompany);
-Check(monthCounts.Count == 2 && monthCounts[0].ActivePeople == 2 && monthCounts[1].ActivePeople == 1
-    && monthCounts[0].SnapshotDate == new DateTime(2026, 10, 31) && monthCounts[1].SnapshotDate == currentMonth,
-    "Monthly comparison uses each month's frozen status instead of today's status");
-Check((await employees.GetMonthlyCountsAsync(new DateTime(2026, 8, 1), historicalCompany)).All(m => m.SnapshotDate is null && m.ActivePeople is null),
-    "Months without imported snapshots are unavailable and are not reported as zero");
-var repeatHistorical = await Historical(octoberCsv, new DateTime(2026, 10, 31));
-await imports.PublishAsync(repeatHistorical.ImportBatchId);
-Check(repeatHistorical.ImportBatchId == october.ImportBatchId && (await employees.GetOverviewAsync(historicalEmployment))?.History.Count == 3,
-    "Repeating a historical file creates no duplicate snapshot");
-var unknownHistorical = await Historical(oldMinimalHeader + $"\nUNKNOWN,{historicalCompanyCell},2020/01/01,A - Active", new DateTime(2026, 8, 31));
-await Rejected(unknownHistorical.ImportBatchId, "no existing company/code/engagement-date match", "Unknown historical bindings block publication rather than creating an unidentified person");
-var conflictHistorical = await Historical(oldMinimalHeader + $",ID Number\nH001,{historicalCompanyCell},2020/01/01,A - Active,WRONG-{tag}", new DateTime(2026, 8, 31));
-await Rejected(conflictHistorical.ImportBatchId, "identity details conflict", "Supplied historical identities cannot conflict with the bound person");
-var sameDateHistorical = await Historical(oldMinimalHeader + $"\nH001,{historicalCompanyCell},2020/01/01,T - Terminated", new DateTime(2026, 10, 31));
-await Rejected(sameDateHistorical.ImportBatchId, "already has a snapshot for that date", "Historical mode cannot silently replace an existing same-date snapshot");
-var confirmedTransferCsv = historyBaseline.Split('\n')[0] + ",Transfer Date\n" + historyBaseline.Split('\n')[1].Replace("EXEC - Executive", "NEW - New department") + ",2026/12/15";
-var confirmedTransfer = await Stage(confirmedTransferCsv, new DateTime(2026, 12, 31));
-await imports.PublishAsync(confirmedTransfer.ImportBatchId);
-var beforeConfirmedBackfill = await Historical(oldMinimalHeader + $"\nH001,{historicalCompanyCell},2020/01/01,A - Active", new DateTime(2026, 12, 1));
-await Rejected(beforeConfirmedBackfill.ImportBatchId, "confirmed movement comparison", "Backfill cannot rewrite a confirmed movement's predecessor without HR review");
-Check((await employees.GetOverviewAsync(historicalEmployment)) is { History.Count: 4 }
-    && await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.EmployeeSnapshot WHERE EmploymentId=@historicalEmployment AND SnapshotDate='20261201'", new { historicalEmployment }) == 0,
-    "Rejected confirmed-movement backfill rolls back the inserted historical snapshot");
-var transferEdges = header + ",Transfer Date" +
-    $"\nH003,Unknown{tag},Prior,2020/01/01,{historicalCompanyCell},A - Active,EDGE-UNKNOWN-{tag},,,JH{tag} - Current Manager,EXEC - Executive,PERM - Permanent,2026/11/15" +
-    $"\nH004,Outside{tag},Interval,2020/01/01,{historicalCompanyCell},A - Active,EDGE-OUTSIDE-{tag},,,JH{tag} - Current Manager,EXEC - Executive,PERM - Permanent,2026/08/15";
-var edges = await Stage(transferEdges, currentMonth);
-await imports.PublishAsync(edges.ImportBatchId);
-var missingPriorDepartment = await Historical(oldMinimalHeader + $"\nH003,{historicalCompanyCell},2020/01/01,A - Active", new DateTime(2026, 10, 31));
-await imports.PublishAsync(missingPriorDepartment.ImportBatchId);
-var outsideInterval = await Historical(oldMinimalHeader + $",DEPARTMENT - Department\nH004,{historicalCompanyCell},2020/01/01,A - Active,RET - Retail", new DateTime(2026, 10, 31));
-await imports.PublishAsync(outsideInterval.ImportBatchId);
-Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.EmploymentChange ch JOIN hr.Employment e ON e.EmploymentId=ch.EmploymentId JOIN hr.Company c ON c.CompanyId=e.CompanyId WHERE c.Code=@historicalCompany AND e.EmployeeCode IN ('H003','H004') AND ch.ChangedField='DepartmentId' AND ch.IsConfirmed=0 AND ch.EffectiveDate IS NULL", new { historicalCompany }) == 2,
-    "Unknown historical departments and out-of-interval dates do not fabricate confirmed transfers");
-// HR owns document validation. Store the passport text as supplied and permit a
-// missing country in ordinary imports, reappointments and repeated exports.
-var hrPassport = "000pA-12/34 " + tag;
-var passportOnlyHeader = header + ",Passport No";
-var passportOnlyRows = $"PPOLD,Passport{tag},Example,2020/01/01,{company} - {companyName},T - Terminated,N/A,2025/12/31,END - Ended,A001 - Administrator,OPS - Operations,CON - Contract,{hrPassport}\n" +
-    $"PPNEW,Passport{tag},Example,2026/07/01,{company} - {companyName},A - Active,N/A,,,A001 - Administrator,OPS - Operations,CON - Contract,{hrPassport}";
-var passportOnly = await Stage(passportOnlyHeader + "\n" + passportOnlyRows, firstDate);
-await imports.PublishAsync(passportOnly.ImportBatchId);
-Check(await sql.ExecuteScalarAsync<string>("SELECT PassportNumber FROM hr.Person WHERE PassportNumber=@hrPassport", new { hrPassport }) == hrPassport,
-    "Ordinary HR passport-only imports preserve case, leading zeros, punctuation and internal spaces with no country");
-Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(DISTINCT e.PersonId) FROM hr.Employment e JOIN hr.Company c ON c.CompanyId=e.CompanyId WHERE c.Code=@company AND e.EmployeeCode IN ('PPOLD','PPNEW')", new { company }) == 1,
-    "A unique HR passport number links reappointments without requiring a country");
-Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.Person WHERE PassportNumber=@hrPassport AND PassportCountryCode IS NULL AND NationalId IS NULL", new { hrPassport }) == 1,
-    "No issuing country or national ID is invented for a passport holder");
-var laterPassport = await Stage(passportOnlyHeader + "\n" + passportOnlyRows, firstDate.AddMonths(1));
-await imports.PublishAsync(laterPassport.ImportBatchId);
-Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.Person WHERE PassportNumber=@hrPassport", new { hrPassport }) == 1,
-    "Repeated passport-only exports reuse the same person");
-var passportMetadata = await Stage(passportOnlyHeader + ",Passport Country Code\n" + passportOnlyRows.Replace("\n", ",south africa\n") + ",south africa", firstDate.AddMonths(2));
-await imports.PublishAsync(passportMetadata.ImportBatchId);
-Check(await sql.ExecuteScalarAsync<string>("SELECT PassportCountryCode FROM hr.Person WHERE PassportNumber=@hrPassport", new { hrPassport }) == "south africa",
-    "Optional HR country text is retained without uppercasing or two-letter validation");
-var conflictingDocuments = await Stage(passportOnlyHeader + $"\nPPCONFLICT,Another,Person,2026/07/01,{company} - {companyName},A - Active,{planId},,,A001 - Administrator,OPS - Operations,CON - Contract,{hrPassport}", firstDate);
-await Rejected(conflictingDocuments.ImportBatchId, "ID and passport match different people", "Accepting HR passport text does not merge conflicting identified people");
-var sharedPassport = "SHARED-" + tag;
-var boundPerson = await sql.ExecuteScalarAsync<long>("INSERT hr.Person (PassportNumber,FirstName,LastName) OUTPUT inserted.PersonId VALUES (@sharedPassport,'AmbiguousOne','Example')", new { sharedPassport });
-await sql.ExecuteAsync("INSERT hr.Person (PassportNumber,FirstName,LastName) VALUES (@sharedPassport,'AmbiguousTwo','Example')", new { sharedPassport });
-var ambiguousPassport = await Stage(passportOnlyHeader + $"\nPPAMB,Another,Person,2020/01/01,{company} - {companyName},A - Active,N/A,,,A001 - Administrator,OPS - Operations,CON - Contract,{sharedPassport}", firstDate);
-await Rejected(ambiguousPassport.ImportBatchId, "matches multiple people", "An ambiguous passport number requires a known person binding rather than an automatic merge");
-await sql.ExecuteAsync("INSERT hr.Employment (PersonId,CompanyId,EmployeeCode,DateEngaged,CreatedBatchId) SELECT @boundPerson,CompanyId,'PPBOUND','20200101',@batch FROM hr.Company WHERE Code=@company", new { boundPerson, company, batch = first.ImportBatchId });
-var boundPassport = await Stage(passportOnlyHeader + $"\nPPBOUND,Known,Person,2020/01/01,{company} - {companyName},A - Active,N/A,,,A001 - Administrator,OPS - Operations,CON - Contract,{sharedPassport}", firstDate);
-await imports.PublishAsync(boundPassport.ImportBatchId);
-Check(await sql.ExecuteScalarAsync<long>("SELECT e.PersonId FROM hr.EmployeeImportRow r JOIN hr.Employment e ON e.EmploymentId=r.ResolvedEmploymentId WHERE r.ImportBatchId=@batch", new { batch = boundPassport.ImportBatchId }) == boundPerson,
-    "The exact existing engagement disambiguates an HR passport without a country requirement");
+var passport="000pA-01/"+tag;
+var ppCsv=Header+"\n"+Row("PPOLD","PP","2020/01/01","T - Terminated","2025/12/31",passport:passport)+"\n"+Row("PPNEW","PP","2026/02/01","New",passport:passport);
+var pp=await Stage(ppCsv,july); await imports.PublishAsync(pp.ImportBatchId);
+Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.Person WHERE PassportNumber=@passport AND NationalId IS NULL AND PassportCountryCode IS NULL",new { passport })==1,"HR passport text is preserved and links reappointments without a country");
+var ppEmployment=await sql.ExecuteScalarAsync<long>("SELECT EmploymentId FROM hr.Employment WHERE EmployeeCode=@code",new { code=E("PPNEW") });
+await imports.SetDeletedAsync(pp.ImportBatchId,true,"test-admin");
+var deletedAt=(await imports.GetBatchAsync(pp.ImportBatchId))!.DeletedOn;
+await imports.SetDeletedAsync(pp.ImportBatchId,true,"another-admin");
+Check((await imports.GetBatchAsync(pp.ImportBatchId)) is { Status:"Deleted",DeletedBy:"test-admin" } && (await imports.GetBatchAsync(pp.ImportBatchId))!.DeletedOn==deletedAt,
+    "Deletion is audited and idempotent");
+Check(!(await imports.GetRecentAsync()).Any(b=>b.ImportBatchId==pp.ImportBatchId) && (await imports.GetRecentAsync(includeDeleted:true)).Any(b=>b.ImportBatchId==pp.ImportBatchId),"Deleted imports are hidden normally and available for restoration");
+Check((await employees.GetOverviewAsync(ppEmployment))?.History.Count==0 && await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.EmployeeSnapshot WHERE SourceBatchId=@id",new { id=pp.ImportBatchId })==2,"Deletion excludes profile history while retaining source snapshots");
+Check((await Stage(ppCsv,july)).Status=="Deleted","Re-upload does not silently restore a deleted batch");
+await imports.SetDeletedAsync(pp.ImportBatchId,false,"test-admin");
+Check((await employees.GetOverviewAsync(ppEmployment))?.History.Count==1,"Restoration restores published facts without duplicates");
+await Rejected(()=>imports.SetDeletedAsync(next.ImportBatchId,true,"test-admin"),"confirmed movement comparison","Confirmed movement evidence prevents deleting its import");
+Check((await imports.GetBatchAsync(next.ImportBatchId))?.Status=="Published","Rejected deletion rolls the batch status back");
+await imports.SetDeletedAsync(invalid.ImportBatchId,true,"test-admin"); await imports.SetDeletedAsync(invalid.ImportBatchId,false,"test-admin");
+Check((await imports.GetBatchAsync(invalid.ImportBatchId)) is { Status:"Review",IssueCount:>0 },"Restoring invalid data does not bypass validation");
+var shared="SHARED-"+tag;
+var boundPerson=await sql.ExecuteScalarAsync<long>("INSERT hr.Person(PassportNumber,FirstName,LastName) OUTPUT inserted.PersonId VALUES(@shared,'One','Example')",new { shared });
+await sql.ExecuteAsync("INSERT hr.Person(PassportNumber,FirstName,LastName) VALUES(@shared,'Two','Example')",new { shared });
+var ambiguous=await Stage(Header+"\n"+Row("AMB","X","2020/01/01",passport:shared),july);
+await Rejected(()=>imports.PublishAsync(ambiguous.ImportBatchId),"matches multiple people","Ambiguous passports never silently merge people");
+await sql.ExecuteAsync("INSERT hr.Employment(PersonId,EmployeeCode,DateEngaged,CreatedBatchId) VALUES(@boundPerson,@code,'20200101',@batch)",new { boundPerson,code=E("BOUND"),batch=first.ImportBatchId });
+var bound=await Stage(Header+"\n"+Row("BOUND","X","2020/01/01",passport:shared),july); await imports.PublishAsync(bound.ImportBatchId);
+Check(await sql.ExecuteScalarAsync<long>("SELECT PersonId FROM hr.Employment WHERE EmployeeCode=@code",new { code=E("BOUND") })==boundPerson,"An exact employment binding disambiguates an HR passport");
+var planCsv=Header+"\n"+Row("PLAN","PLAN","2026/01/01","New","2026/12/31");
+var planBatch=await Stage(planCsv,july); await imports.PublishAsync(planBatch.ImportBatchId);
+Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.EmployeeSnapshot s JOIN hr.EmployeeStatus es ON es.EmployeeStatusId=s.EmployeeStatusId WHERE s.SourceBatchId=@id AND es.Code='A' AND s.TerminationDate IS NULL AND s.PlannedEndDate='20261231'",new { id=planBatch.ImportBatchId })==1,
+    "New with an end date is Active with a planned end rather than an actual termination");
+var futureBatch=await Stage(Header+"\n"+Row("FUTURE","FUTURE","2027/01/01"),july); await imports.PublishAsync(futureBatch.ImportBatchId);
+Check((await employees.GetWorkforceAsync(new() { AsOfDate=july,CompareDate=july,Search=E("FUTURE") })).Periods.All(p=>p is { People:0,ActivePeople:0,LastSnapshotDate:not null }),
+    "An imported future-only cohort is a known zero");
+var missingFields=await Stage(HistoricalHeader+"\n"+E("C2")+",2026/02/01,Active,",new DateTime(2026,4,30),true); await imports.PublishAsync(missingFields.ImportBatchId);
+Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.EmployeeSnapshot WHERE SourceBatchId=@id AND DepartmentId IS NULL AND CompanyRuleId IS NULL",new { id=missingFields.ImportBatchId })==1,
+    "Missing historical classifications stay unknown instead of copying current details");
+var essCsv=Header+"\n"+Row("ESS","ESS","2020/01/01",rule:"ESS_APPR - ESS Approvers").Replace(Id("ESS"),"N/A");
+var ess=await Stage(essCsv,july); await imports.PublishAsync(ess.ImportBatchId);
+var essPerson=await sql.ExecuteScalarAsync<long>("SELECT PersonId FROM hr.Employment WHERE EmployeeCode=@code",new { code=E("ESS") });
+var essNext=await Stage(essCsv,august); await imports.PublishAsync(essNext.ImportBatchId);
+Check(await sql.ExecuteScalarAsync<long>("SELECT PersonId FROM hr.Employment WHERE EmployeeCode=@code",new { code=E("ESS") })==essPerson,"Document-free ESS approvers reuse the exact employment binding");
+
 // Upgrade an existing Review batch without asking HR to alter or re-upload it.
 // Execute the same post-deployment script packaged in both database projects.
 EmployeeImportPreview LegacyPassportResult(EmployeeImportPreview current) => new(
@@ -333,22 +169,22 @@ EmployeeImportPreview LegacyPassportResult(EmployeeImportPreview current) => new
     [..current.Issues, ..current.Rows.Where(r => JsonSerializer.Deserialize<EmployeeImportRecord>(r.NormalizedDataJson)!.PassportNumber is not null)
         .Select(r => new ImportIssue { SourceRowNumber = r.SourceRowNumber, SourceField = "Passport Country Code", RuleCode = "MissingPassportCountry", Message = "Retired country requirement", Severity = "Error" })]);
 async Task<ImportBatch> StageOldPassport(string csv, EmployeeImportPreview preview) => await imports.StageAsync(
-    "legacy-passports.csv", Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(csv))), firstDate, "database-checks", preview);
-var upgradeCsv = passportOnlyHeader + $"\nPPFIX,Accepted,Passport,2020/01/01,{company} - {companyName},A - Active,N/A,,,A001 - Administrator,OPS - Operations,CON - Contract,000pA-Fix/{tag}";
-var upgradePreview = reader.Read(upgradeCsv, firstDate);
+    "legacy-passports.csv", Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(csv))), july, "database-checks", preview);
+var upgradeCsv = Header + "\n" + Row("PPFIX","FIX","2020/01/01",passport:"000pA-Fix/"+tag);
+var upgradePreview = reader.Read(upgradeCsv, july);
 var upgradeBatch = await StageOldPassport(upgradeCsv, LegacyPassportResult(upgradePreview));
 var originalStagingId = await sql.ExecuteScalarAsync<long>("SELECT StagingRowId FROM hr.EmployeeImportRow WHERE ImportBatchId=@id", new { id = upgradeBatch.ImportBatchId });
-var mixedCsv = upgradeCsv.Replace("PPFIX", "PPMIX") + $"\nPPNOID,Missing,Identity,2020/01/01,{company} - {companyName},A - Active,N/A,,,A001 - Administrator,OPS - Operations,CON - Contract,N/A";
-var mixedBatch = await StageOldPassport(mixedCsv, LegacyPassportResult(reader.Read(mixedCsv, firstDate)));
+var mixedCsv = upgradeCsv.Replace(E("PPFIX"), E("PPMIX")) + "\n" + Row("PPNOID","NOID","2020/01/01").Replace(Id("NOID"),"N/A");
+var mixedBatch = await StageOldPassport(mixedCsv, LegacyPassportResult(reader.Read(mixedCsv, july)));
 var blockedCsv = upgradeCsv.Replace("PPFIX", "PPBLOCK");
-var blockedPreview = LegacyPassportResult(reader.Read(blockedCsv, firstDate));
+var blockedPreview = LegacyPassportResult(reader.Read(blockedCsv, july));
 var blockedBatch = await StageOldPassport(blockedCsv, new(blockedPreview.Rows, [..blockedPreview.Issues,
     new() { SourceRowNumber = null, SourceField = null, RuleCode = "OtherBatchRule", Message = "Independent batch error", Severity = "Error" }]));
 var otherCsv = upgradeCsv.Replace("PPFIX", "PPOTHER");
-var otherBatch = await StageOldPassport(otherCsv, LegacyPassportResult(reader.Read(otherCsv, firstDate)));
+var otherBatch = await StageOldPassport(otherCsv, LegacyPassportResult(reader.Read(otherCsv, july)));
 await sql.ExecuteAsync("UPDATE hr.ImportBatch SET SourceType='Hours' WHERE ImportBatchId=@id", new { id = otherBatch.ImportBatchId });
-var publishedAuditId = await sql.ExecuteScalarAsync<long>("INSERT hr.ImportIssue (ImportBatchId,SourceRowNumber,SourceField,RuleCode,Message,Severity) OUTPUT inserted.ImportIssueId VALUES (@id,2,'Passport Country Code','MissingPassportCountry','Published audit finding','Error')", new { id = passportOnly.ImportBatchId });
-var snapshotCountBeforeUpgrade = await SnapshotCount();
+var publishedAuditId = await sql.ExecuteScalarAsync<long>("INSERT hr.ImportIssue (ImportBatchId,SourceRowNumber,SourceField,RuleCode,Message,Severity) OUTPUT inserted.ImportIssueId VALUES (@id,2,'Passport Country Code','MissingPassportCountry','Published audit finding','Error')", new { id = pp.ImportBatchId });
+var snapshotCountBeforeUpgrade = await Snapshots();
 var upgradeScript = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "PostDeployment.sql"));
 await sql.ExecuteAsync(upgradeScript);
 Check((await imports.GetBatchAsync(upgradeBatch.ImportBatchId)) is { Status: "Staged", ValidRowCount: 1, InvalidRowCount: 0, IssueCount: 0 },
@@ -363,7 +199,7 @@ Check((await imports.GetBatchAsync(blockedBatch.ImportBatchId)) is { Status: "Re
     "Passport upgrade retains batch-level blockers rather than releasing affected rows");
 Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.ImportIssue WHERE ImportBatchId=@id AND ResolvedOn IS NULL", new { id = otherBatch.ImportBatchId }) == 1
     && await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.ImportIssue WHERE ImportIssueId=@publishedAuditId AND ResolvedOn IS NULL", new { publishedAuditId }) == 1
-    && await SnapshotCount() == snapshotCountBeforeUpgrade,
+    && await Snapshots() == snapshotCountBeforeUpgrade,
     "Passport upgrade does not touch other source types, published audit findings or employee snapshots");
 await sql.ExecuteAsync(upgradeScript);
 Check(await sql.ExecuteScalarAsync<DateTime>("SELECT ResolvedOn FROM hr.ImportIssue WHERE ImportBatchId=@id AND RuleCode='MissingPassportCountry'", new { id = upgradeBatch.ImportBatchId }) == resolvedAt,
@@ -372,118 +208,44 @@ await imports.PublishAsync(upgradeBatch.ImportBatchId);
 Check((await imports.GetBatchAsync(upgradeBatch.ImportBatchId)) is { Status: "Published", PublishedRowCount: 1 }
     && await sql.ExecuteScalarAsync<string>("SELECT p.PassportNumber FROM hr.EmployeeImportRow r JOIN hr.Employment e ON e.EmploymentId=r.ResolvedEmploymentId JOIN hr.Person p ON p.PersonId=e.PersonId WHERE r.ImportBatchId=@id", new { id = upgradeBatch.ImportBatchId }) == "000pA-Fix/" + tag,
     "An upgraded passport-only batch publishes with its original HR passport value");
-// Workforce filters and comparisons use the full dated population, never one page.
-var wfCompany = "WF" + tag;
-var wfHeader = header + ",Company Rule,Remuneration Definition Header,COST_CENTRE - Cost Centre";
-string WorkforceRow(string code, string rule, string department, string costCentre, string remuneration, bool terminated = false) => string.Join(",", new[] {
-    code, "Workforce" + code, "Example", "2020/01/01", wfCompany + " - Workforce examples", terminated ? "T - Terminated" : "A - Active",
-    "WF-ID-" + code + "-" + tag, terminated ? "2026/11/15" : "", "", "WJ" + tag + " - Example job",
-    department, "", rule, remuneration, costCentre });
-var wfOps = "WO" + tag + " - Workforce Operations";
-var wfRetail = "WR" + tag + " - Workforce Retail";
-var wfCost = "WC" + tag + " - Workforce Cost Centre";
-var wfPriorRows = WorkforceRow("WF001", "SEAS - Seasonal", wfOps, wfCost, "SHIFT - Salaried 0.5") + "\n" +
-    WorkforceRow("WF002", "SEAS - Seasonal", wfOps, wfCost, "SHIFT - Salaried 0.5") + "\n" +
-    WorkforceRow("WF003", "LEARN - Learner", wfOps, wfCost, "SHIFT - Salaried 0.5");
-var wfCurrentRows = WorkforceRow("WF001", "SEAS - Seasonal", wfRetail, wfCost, "SHIFT - Salaried 0.5") + "\n" +
-    WorkforceRow("WF002", "PERM - Permanent", wfOps, wfCost, "OFFICE - Salaried", true) + "\n" +
-    WorkforceRow("WF003", "PERM - Permanent", wfOps, wfCost, "OFFICE - Salaried");
-var wfPriorDate = new DateTime(2025, 12, 31);
-var wfCurrentDate = new DateTime(2026, 11, 30);
-var wfPrior = await Stage(wfHeader + "\n" + wfPriorRows, wfPriorDate);
-await imports.PublishAsync(wfPrior.ImportBatchId);
-var wfMidMonth = await Stage(wfHeader + "\n" + wfPriorRows, new DateTime(2026, 11, 15));
-await imports.PublishAsync(wfMidMonth.ImportBatchId);
-var wfCurrent = await Stage(wfHeader + "\n" + wfCurrentRows, wfCurrentDate);
-await imports.PublishAsync(wfCurrent.ImportBatchId);
-var wfCompanyId = await sql.ExecuteScalarAsync<int>("SELECT CompanyId FROM hr.Company WHERE Code=@wfCompany", new { wfCompany });
-var wfQuery = new EmployeeWorkforceQuery { AsOfDate = wfCurrentDate, CompareDate = wfPriorDate, CompanyId = wfCompanyId, PageSize = 1 };
-var wfReport = await employees.GetWorkforceAsync(wfQuery);
-Check(wfReport.Employees.Count == 1 && wfReport.Periods.Single(p => !p.IsComparison) is { People: 3, ActivePeople: 2, Engagements: 3 }
-    && wfReport.Periods.Single(p => p.IsComparison) is { People: 3, ActivePeople: 3 },
-    "Workforce totals cover all filtered people beyond the paged rows and compare frozen statuses");
-Check(wfReport.Breakdowns.Single(g => g.Dimension == "CompanyRule" && g.IsComparison && g.Name == "Seasonal").People == 2
-    && wfReport.Breakdowns.Single(g => g.Dimension == "CompanyRule" && !g.IsComparison && g.Name == "Seasonal").People == 1
-    && wfReport.Breakdowns.Single(g => g.Dimension == "CompanyRule" && g.IsComparison && g.Name == "Learner").People == 1,
-    "Seasonal and learner comparisons use the company rule recorded in each source snapshot");
-var wfPermanent = await sql.ExecuteScalarAsync<int>("SELECT CompanyRuleId FROM hr.CompanyRule WHERE CompanyId=@wfCompanyId AND Code='PERM'", new { wfCompanyId });
-var wfActive = await sql.ExecuteScalarAsync<int>("SELECT EmployeeStatusId FROM hr.EmployeeStatus WHERE Code='A'");
-var wfDepartment = await sql.ExecuteScalarAsync<int>("SELECT DepartmentId FROM hr.Department WHERE Code=@code", new { code = "WO" + tag });
-var wfCentre = await sql.ExecuteScalarAsync<int>("SELECT CostCentreId FROM hr.CostCentre WHERE Code=@code", new { code = "WC" + tag });
-var wfOffice = await sql.ExecuteScalarAsync<int>("SELECT RemunerationDefinitionId FROM hr.RemunerationDefinition WHERE CompanyId=@wfCompanyId AND Code='OFFICE'", new { wfCompanyId });
-var wfFiltered = await employees.GetWorkforceAsync(wfQuery with { StatusId = wfActive, CompanyRuleId = wfPermanent, DepartmentId = wfDepartment, CostCentreId = wfCentre, RemunerationDefinitionId = wfOffice, WorkPatternId = 1, Search = "WF003" });
-Check(wfFiltered.Employees.Single() is { EmployeeCode: "WF003", CompanyRuleName: "Permanent", RemunerationDefinitionName: "Salaried", WorkPatternName: "Office workers (Monday–Friday)", CostCentreName: "Workforce Cost Centre" }
-    && wfFiltered.Periods.Single(p => !p.IsComparison).People == 1 && wfFiltered.Periods.Single(p => p.IsComparison).People == 0,
-    "All workforce dimensions and search combine identically in both periods; a known empty cohort is zero");
-var wfBeforeLatest = await employees.GetWorkforceAsync(wfQuery with { AsOfDate = new DateTime(2026, 11, 20) });
-Check(wfBeforeLatest.Periods.Single(p => !p.IsComparison) is { ActivePeople: 3, LastSnapshotDate: not null }
-    && wfBeforeLatest.Periods.Single(p => !p.IsComparison).LastSnapshotDate == new DateTime(2026, 11, 15),
-    "Workforce date filtering never takes an export after the requested date");
-var wfMissing = await employees.GetWorkforceAsync(wfQuery with { AsOfDate = new DateTime(2026, 10, 31) });
-Check(wfMissing.Employees.Count == 0 && wfMissing.Periods.Single(p => !p.IsComparison) is { People: null, ActivePeople: null, LastSnapshotDate: null },
-    "Missing workforce months remain unavailable instead of carrying a previous status or inventing zero");
-Check(wfReport.Options.Any(o => o.Dimension == "CompanyRule" && o.Name == "Learner")
-    && wfReport.Options.Any(o => o.Dimension == "Remuneration" && o.Name == "Salaried 0.5"),
-    "Filter options include comparison-period categories and unpaged remuneration values");
-var wfUnknown = await employees.GetWorkforceAsync(wfQuery with { CompanyId = await sql.ExecuteScalarAsync<int>("SELECT CompanyId FROM hr.Company WHERE Code=@historicalCompany", new { historicalCompany }), AsOfDate = new DateTime(2026, 10, 31) });
-Check(wfUnknown.Breakdowns.Any(g => !g.IsComparison && g.Dimension == "CompanyRule" && g.ValueId is null && g.Name == "Not supplied" && g.People == 2),
-    "Missing historical company rules remain an unknown category rather than guessed permanent/contract types");
-Check(wfReport.Breakdowns.Single(g => g.Dimension == "WorkPattern" && !g.IsComparison && g.ValueId == 1).People == 2
-    && wfReport.Breakdowns.Single(g => g.Dimension == "WorkPattern" && g.IsComparison && g.ValueId == 2).People == 3
-    && wfUnknown.Breakdowns.Any(g => !g.IsComparison && g.Dimension == "WorkPattern" && g.ValueId == 0),
-    "Office/shift groups follow the supplied remuneration mapping; absent remuneration stays unclassified");
 
-var wfSecondCsv = wfHeader + "\n" + WorkforceRow("WF999", "SEAS - Seasonal", wfOps, wfCost, "SHIFT - Salaried 0.5").Replace(wfCompany + " - Workforce examples", "WFSECOND" + tag + " - Second workforce company").Replace("2020/01/01", "2027/01/01");
-var wfSecondBatch = await Stage(wfSecondCsv, new DateTime(2026, 11, 20));
-await imports.PublishAsync(wfSecondBatch.ImportBatchId);
-Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.EmployeeWorkforceAt(@date) WHERE CompanyId=@wfCompanyId OR CompanyId IN (SELECT CompanyId FROM hr.Company WHERE Code=@second)", new { date = wfCurrentDate, wfCompanyId, second = "WFSECOND" + tag }) == 4,
-    "Companies exported on different dates each retain their own latest monthly source rows");
-var wfFutureCompany = await sql.ExecuteScalarAsync<int>("SELECT CompanyId FROM hr.Company WHERE Code=@second", new { second = "WFSECOND" + tag });
-Check((await employees.GetWorkforceAsync(wfQuery with { CompanyId = wfFutureCompany })).Periods.Single(p => !p.IsComparison) is { People: 0, ActivePeople: 0, LastSnapshotDate: not null },
-    "An imported month containing only future engagements is a known zero, not a missing export");
-
-// Deletion excludes reports while retaining sources and identity; restoration is explicit.
-var wfSnapshotCount = await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.EmployeeSnapshot WHERE SourceBatchId=@id", new { id = wfCurrent.ImportBatchId });
-await imports.SetDeletedAsync(wfCurrent.ImportBatchId, true, "test-admin");
-Check((await imports.GetBatchAsync(wfCurrent.ImportBatchId)) is { Status: "Deleted", DeletedBy: "test-admin", DeletedOn: not null }
-    && !(await imports.GetRecentAsync()).Any(b => b.ImportBatchId == wfCurrent.ImportBatchId)
-    && (await imports.GetRecentAsync(includeDeleted: true)).Any(b => b.ImportBatchId == wfCurrent.ImportBatchId),
-    "Admin deletion records the actor, hides normal imports and permits audited restoration");
-var wfAfterDelete = await employees.GetWorkforceAsync(wfQuery);
-Check(wfAfterDelete.Periods.Single(p => !p.IsComparison).ActivePeople == 3
-    && wfAfterDelete.Periods.Single(p => !p.IsComparison).LastSnapshotDate == new DateTime(2026, 11, 15),
-    "Deleting the latest published export uses the remaining actual snapshot in that month");
-var wfPersonEmployment = await sql.ExecuteScalarAsync<long>("SELECT EmploymentId FROM hr.EmployeeSnapshot WHERE SourceBatchId=@id AND EmploymentId IN (SELECT EmploymentId FROM hr.Employment WHERE EmployeeCode='WF002')", new { id = wfCurrent.ImportBatchId });
-Check((await employees.GetOverviewAsync(wfPersonEmployment)) is { Employee.StatusName: "Active", History.Count: 2 }
-    && await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.EmployeeSnapshot WHERE SourceBatchId=@id", new { id = wfCurrent.ImportBatchId }) == wfSnapshotCount,
-    "Deleted snapshots leave profile/report history while source snapshot rows remain retained");
-var wfDeletedOn = (await imports.GetBatchAsync(wfCurrent.ImportBatchId))!.DeletedOn;
-await imports.SetDeletedAsync(wfCurrent.ImportBatchId, true, "another-admin");
-Check((await imports.GetBatchAsync(wfCurrent.ImportBatchId))!.DeletedOn == wfDeletedOn,
-    "Repeated deletion is idempotent and preserves the original deletion audit");
-await Rejected(wfCurrent.ImportBatchId, "Resolve the source validation errors", "A deleted batch cannot be published accidentally");
-Check((await Stage(wfHeader + "\n" + wfCurrentRows, wfCurrentDate)).Status == "Deleted",
-    "Re-uploading the same deleted file does not silently restore or duplicate its records");
-await imports.SetDeletedAsync(wfMidMonth.ImportBatchId, true, "test-admin");
-Check((await employees.GetWorkforceAsync(wfQuery)).Periods.Single(p => !p.IsComparison).People is null,
-    "Removing all exports from a month makes it unavailable instead of carrying old employees forward");
-await imports.SetDeletedAsync(wfCurrent.ImportBatchId, false, "test-admin");
-Check((await employees.GetWorkforceAsync(wfQuery)).Periods.Single(p => !p.IsComparison).ActivePeople == 2
-    && await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.EmployeeSnapshot WHERE SourceBatchId=@id", new { id = wfCurrent.ImportBatchId }) == wfSnapshotCount,
-    "Restoring a published batch restores workforce counts without duplicate snapshots");
-try
+// Execute the actual legacy migration against synthetic legacy columns, then
+// restore the current constraint/derived comparisons as DACPAC publication does.
+var migrationBatch=await Stage(Header+"\n"+Row("MIG","MIG","2020/01/01",rule:""),july); await imports.PublishAsync(migrationBatch.ImportBatchId);
+await sql.ExecuteAsync("CREATE TABLE hr.Company(CompanyId int PRIMARY KEY,Code nvarchar(30),Name nvarchar(200)); INSERT hr.Company VALUES(1,'EXAMPLE','Synthetic Company'); CREATE TABLE hr.EmploymentType(EmploymentTypeId int PRIMARY KEY,Code nvarchar(30),Name nvarchar(200)); INSERT hr.EmploymentType VALUES(1,@code,'Legacy learner');",new { code="LEG"+tag });
+await sql.ExecuteAsync("ALTER TABLE hr.EmployeeSnapshot ADD EmploymentTypeId int NULL");
+await sql.ExecuteAsync("ALTER TABLE hr.EmployeeSnapshot ADD CONSTRAINT FK_EmployeeSnapshot_6 FOREIGN KEY(EmploymentTypeId) REFERENCES hr.EmploymentType(EmploymentTypeId); UPDATE hr.EmployeeSnapshot SET EmploymentTypeId=1 WHERE SourceBatchId=@batch",new { batch=migrationBatch.ImportBatchId });
+foreach(var table in new[]{"Employment","CompanyRule","Department","CostCentre","JobTitle","Position","RemunerationDefinition"})
 {
-    await imports.SetDeletedAsync(confirmedTransfer.ImportBatchId, true, "test-admin");
-    throw new InvalidOperationException("Deleted evidence for a confirmed movement.");
+    var constraint="UQ_"+table+"_0";
+    await sql.ExecuteAsync($"ALTER TABLE hr.[{table}] ADD CompanyId int NULL");
+    await sql.ExecuteAsync($"UPDATE hr.[{table}] SET CompanyId=1; ALTER TABLE hr.[{table}] ALTER COLUMN CompanyId int NOT NULL; ALTER TABLE hr.[{table}] ADD CONSTRAINT FK_Legacy_{table} FOREIGN KEY(CompanyId) REFERENCES hr.Company(CompanyId); ALTER TABLE hr.[{table}] DROP CONSTRAINT [{constraint}]; ALTER TABLE hr.[{table}] ADD CONSTRAINT [{constraint}] UNIQUE(CompanyId,"+(table=="Employment"?"EmployeeCode,DateEngaged":"Code")+");");
 }
-catch (SqlException ex) when (ex.Number == 50001 && ex.Message.Contains("confirmed movement comparison", StringComparison.OrdinalIgnoreCase))
-{
-    Check((await imports.GetBatchAsync(confirmedTransfer.ImportBatchId))?.Status == "Published",
-        "Confirmed movement evidence blocks deletion and rolls the batch status back");
-}
-await imports.SetDeletedAsync(invalid.ImportBatchId, true, "test-admin");
-await imports.SetDeletedAsync(invalid.ImportBatchId, false, "test-admin");
-Check((await imports.GetBatchAsync(invalid.ImportBatchId)) is { Status: "Review", IssueCount: > 0 },
-    "Restoring an invalid unpublished import retains its review errors and cannot bypass validation");
-Console.WriteLine("Database behaviour checks completed. Drop the disposable database after review.");
+await sql.ExecuteAsync("ALTER TABLE hr.EmployeeStatus DROP CONSTRAINT CK_EmployeeStatus_Canonical; INSERT hr.EmployeeStatus(Code,Name) VALUES('N','New'); UPDATE hr.EmployeeSnapshot SET EmployeeStatusId=(SELECT EmployeeStatusId FROM hr.EmployeeStatus WHERE Code='N') WHERE SourceBatchId=@id",new { id=migrationBatch.ImportBatchId });
+await sql.ExecuteAsync("UPDATE hr.EmployeeSnapshot SET TerminationDate='20261231',PlannedEndDate=NULL WHERE SourceBatchId=@id; UPDATE e SET TerminationDate='20261231',PlannedEndDate=NULL FROM hr.Employment e JOIN hr.EmployeeSnapshot s ON s.EmploymentId=e.EmploymentId WHERE s.SourceBatchId=@id",new { id=migrationBatch.ImportBatchId });
+var beforeMigrationPeople=await People(); var beforeMigrationSnapshots=await Snapshots();
+var rawBefore=await sql.ExecuteScalarAsync<string>("SELECT RawDataJson FROM hr.EmployeeImportRow WHERE ImportBatchId=@id",new { id=migrationBatch.ImportBatchId });
+const string KeysSql="SELECT (SELECT PersonId FROM hr.Person ORDER BY PersonId FOR JSON PATH) People, (SELECT EmploymentId,PersonId,EmployeeCode,DateEngaged FROM hr.Employment ORDER BY EmploymentId FOR JSON PATH) Employments, (SELECT SnapshotId,EmploymentId,SnapshotDate,SourceBatchId FROM hr.EmployeeSnapshot ORDER BY SnapshotId FOR JSON PATH) Snapshots FOR JSON PATH";
+var keysBefore=await sql.ExecuteScalarAsync<string>(KeysSql);
+var migration=await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"SingleCompanyMigration.sql"));
+await sql.ExecuteAsync("INSERT hr.Company VALUES(2,'OTHER','Second synthetic company')");
+await Rejected(()=>sql.ExecuteAsync(migration,commandTimeout:120),"multiple companies","Multi-company data blocks the conversion without committing schema changes");
+Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM sys.columns WHERE object_id=OBJECT_ID('hr.Employment') AND name='CompanyId'")==1 && await sql.ExecuteScalarAsync<string>(KeysSql)==keysBefore,
+    "A rejected migration leaves legacy columns and all employee/snapshot keys intact");
+await sql.ExecuteAsync("DELETE hr.Company WHERE CompanyId=2");
+await sql.ExecuteAsync(migration,commandTimeout:120);
+await sql.ExecuteAsync("ALTER TABLE hr.EmployeeStatus ADD CONSTRAINT CK_EmployeeStatus_Canonical CHECK(Code IN ('A','T') AND ((Code='A' AND Name='Active') OR (Code='T' AND Name='Terminated')))");
+await sql.ExecuteAsync(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory,"PostDeployment.sql")),commandTimeout:120);
+Check(await People()==beforeMigrationPeople && await Snapshots()==beforeMigrationSnapshots && await sql.ExecuteScalarAsync<string>(KeysSql)==keysBefore && await sql.ExecuteScalarAsync<string>("SELECT RawDataJson FROM hr.EmployeeImportRow WHERE ImportBatchId=@id",new { id=migrationBatch.ImportBatchId })==rawBefore,
+    "Single-company migration preserves people, snapshot dates/counts and raw source evidence");
+Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.EmployeeSnapshot s JOIN hr.CompanyRule cr ON cr.CompanyRuleId=s.CompanyRuleId WHERE s.SourceBatchId=@id AND cr.Code=@code",new { id=migrationBatch.ImportBatchId,code="LEG"+tag })==1,
+    "A legacy Employment Type assignment is copied to Company Rule when no rule existed");
+Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.EmployeeStatus WHERE Code NOT IN ('A','T')")==0
+    && await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM sys.tables WHERE schema_id=SCHEMA_ID('hr') AND name IN ('Company','EmploymentType')")==0,
+    "Migration removes redundant company/type tables and normalizes stored New snapshots to Active");
+Check(await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.EmployeeSnapshot s JOIN hr.Employment e ON e.EmploymentId=s.EmploymentId WHERE s.SourceBatchId=@id AND s.TerminationDate IS NULL AND s.PlannedEndDate='20261231' AND e.TerminationDate IS NULL AND e.PlannedEndDate='20261231'",new { id=migrationBatch.ImportBatchId })==1,
+    "A legacy New contract end becomes planned without closing its Active engagement");
+await sql.ExecuteAsync(migration,commandTimeout:120);
+Check(await Snapshots()==beforeMigrationSnapshots,"The one-time migration safely returns when already applied");
+Console.WriteLine("Single-company database behaviour checks completed in the disposable database.");
 return 0;

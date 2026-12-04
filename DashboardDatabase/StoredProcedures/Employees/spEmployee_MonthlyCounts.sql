@@ -1,4 +1,4 @@
-CREATE PROCEDURE [hr].[spEmployee_MonthlyCounts] @Month date, @CompanyCode nvarchar(30) = NULL
+CREATE PROCEDURE [hr].[spEmployee_MonthlyCounts] @Month date, @HistoryFromDate date = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -11,7 +11,7 @@ BEGIN
     OUTER APPLY (SELECT MAX(p.SnapshotDate) SnapshotDate,
         COUNT(DISTINCT CASE WHEN p.IsActive = 1 AND p.DateEngaged <= p.SnapshotDate THEN p.PersonId END) ActivePeople,
         COUNT(*) SnapshotRecords
-        FROM hr.EmployeeWorkforceAt(EOMONTH(m.MonthStart)) p JOIN hr.Company c ON c.CompanyId = p.CompanyId
-        WHERE @CompanyCode IS NULL OR c.Code = @CompanyCode) counts
+        FROM hr.EmployeeWorkforceAt(EOMONTH(m.MonthStart)) p
+        WHERE @HistoryFromDate IS NULL OR p.SnapshotDate >= @HistoryFromDate) counts
     ORDER BY m.MonthStart;
 END;

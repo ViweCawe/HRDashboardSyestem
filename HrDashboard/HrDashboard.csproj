@@ -22,4 +22,6 @@
   <ItemGroup>
     <ProjectReference Include="..\ClassLibrary\ClassLibrary.csproj" />
   </ItemGroup>
+
+  <ProjectExtensions><VisualStudio><UserProperties appsettings_1json__JsonSchema="https://www.schemastore.org/aiconfig-1.0.json" /></VisualStudio></ProjectExtensions>
 </Project>
