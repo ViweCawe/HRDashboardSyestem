@@ -1,0 +1,121 @@
+@using ClassLibrary.HoursAndLeave.Data
+@using ClassLibrary.HoursAndLeave.Models
+@inject IHoursRepository Hours
+@inject AuthenticationStateProvider Authentication
+@inject IAuthorizationService Authorization
+@inject HrErrorReporter Errors
+
+<section class="hr-panel" id="employee-hours">
+    <div class="hr-panel-header">
+        <div>
+            <h2>Hours history</h2>
+            <p>Source-reported hours linked to this employment engagement.</p>
+        </div>
+        <AuthorizeView Policy="@HrPolicies.Import">
+            <a href="imports/hours" class="btn btn-outline-primary">Import hours</a>
+        </AuthorizeView>
+    </div>
+    <MessageBanner Message="@error" Tone="error" />
+    @if (loading)
+    {
+        <p role="status">Loading employee hours…</p>
+    }
+    else if (rows.Count == 0)
+    {
+        <EmptyState Title="No hours in this history period" Description="Publish a linked hours import or select an earlier history date." />
+    }
+    else
+    {
+        <div class="hr-table-wrap">
+            <table class="hr-table">
+                <thead>
+                    <tr><th>Period</th><th>Work date</th><th>Layout</th><th>Category</th><th>Source quantity</th><th>Format</th><th>Equivalent minutes</th><th>Source file</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in rows)
+                    {
+                        <tr>
+                            <td>@row.PeriodStart.ToString("dd MMM yyyy") – @row.PeriodEnd.ToString("dd MMM yyyy")</td>
+                            <td>@(row.WorkDate?.ToString("dd MMM yyyy") ?? "Period total")</td>
+                            <td>@row.HoursLayout</td>
+                            <td>@row.CategoryName</td>
+                            <td>@(row.SourceQuantity?.ToString("0.####") ?? "Legacy / not retained")</td>
+                            <td>@(row.HoursFormat == HoursImportContract.HoursMinutes ? "H.MM" : row.HoursFormat == HoursImportContract.DecimalHours ? "Decimal hours" : "Legacy / unknown")</td>
+                            <td>@row.MinutesQuantity.ToString("0.####")</td>
+                            <td>@row.FileName</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <div class="hr-table-footer">
+            <span>Page @(offset / PageSize + 1)</span>
+            <div class="hr-pagination">
+                <button class="btn btn-outline-secondary" disabled="@(loading || offset == 0)" @onclick="() => ChangePageAsync(offset - PageSize)">Previous</button>
+                <button class="btn btn-outline-secondary" disabled="@(loading || rows.Count < PageSize)" @onclick="() => ChangePageAsync(offset + PageSize)">Next</button>
+            </div>
+        </div>
+    }
+    <div class="hr-panel-body">
+        <p class="hr-small">
+            Categories are kept separate; payroll premiums are not added to worked time.
+            Period totals appear only when their complete period is inside the selected range.
+            Monthly totals cannot reconstruct daily or weekly hours. Dated source rows follow their Work Date.
+        </p>
+    </div>
+</section>
+
+@code
+{
+    [Parameter]
+    public long EmploymentId { get; set; }
+    [Parameter]
+    public DateTime? FromDate { get; set; }
+    [Parameter]
+    public DateTime? ToDate { get; set; }
+
+    private const int PageSize = 100;
+    private IReadOnlyList<EmployeeHoursRow> rows = [];
+    private string? error;
+    private bool loading;
+    private int offset;
+
+    protected override Task OnParametersSetAsync()
+    {
+        offset = 0;
+        return LoadAsync();
+    }
+
+    private async Task ChangePageAsync(int nextOffset)
+    {
+        offset = Math.Max(0, nextOffset);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            var user = (await Authentication.GetAuthenticationStateAsync()).User;
+            if (!(await Authorization.AuthorizeAsync(user, HrPolicies.Read)).Succeeded)
+            {
+                rows = [];
+                error = "HR reader access is required to view employee hours.";
+                return;
+            }
+
+            rows = await Hours.GetForEmploymentAsync(EmploymentId, FromDate, ToDate, offset, PageSize);
+        }
+        catch (Exception exception) when (exception is System.Data.Common.DbException or InvalidOperationException or ArgumentException)
+        {
+            rows = [];
+            error = Errors.Report(exception, "Load employee hours");
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+}

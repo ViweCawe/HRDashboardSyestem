@@ -37,3 +37,19 @@ SELECT expected.ProcedureName, '@HistoryFromDate' ParameterName,
     CASE WHEN EXISTS (SELECT 1 FROM sys.parameters p WHERE p.object_id=OBJECT_ID(expected.ProcedureName,'P')
         AND p.name='@HistoryFromDate' AND TYPE_NAME(p.user_type_id)='date') THEN 'Present' ELSE 'Missing or not visible' END Result
 FROM (VALUES ('hr.spEmployee_Overview'), ('hr.spEmployee_MonthlyCounts')) expected(ProcedureName);
+
+-- Hours import/read contract; metadata only.
+SELECT expected.ObjectName,
+    CASE WHEN OBJECT_ID(expected.ObjectName, 'P') IS NOT NULL THEN 'Present' ELSE 'Missing or not visible' END Result
+FROM (VALUES
+    ('hr.spHoursImport_Stage'), ('hr.spHoursImport_ValidateLinks'), ('hr.spHoursImport_Revalidate'),
+    ('hr.spHoursImport_Publish'), ('hr.spHoursImport_Get'), ('hr.spHoursImport_List'),
+    ('hr.spHoursImport_Rows'), ('hr.spHoursImport_Issues'), ('hr.spHoursImport_SetDeleted'),
+    ('hr.spHours_ForEmployment')) expected(ObjectName);
+SELECT expected.TableName, expected.ColumnName,
+    CASE WHEN COL_LENGTH(expected.TableName, expected.ColumnName) IS NOT NULL THEN 'Present' ELSE 'Missing or not visible' END Result
+FROM (VALUES ('hr.ImportBatch','HoursLayout'), ('hr.ImportBatch','HoursFormat'),
+    ('hr.HoursEntry','SourceQuantity'), ('hr.HoursEntry','SourceStagingRowId')) expected(TableName, ColumnName);
+SELECT 'hr.HoursEntry.MinutesQuantity decimal(18,4)' ExpectedType,
+    CASE WHEN EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('hr.HoursEntry') AND name='MinutesQuantity'
+        AND TYPE_NAME(user_type_id)='decimal' AND precision=18 AND scale=4) THEN 'Present' ELSE 'Missing or older type' END Result;

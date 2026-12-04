@@ -39,3 +39,14 @@ tables and repeatability. This does not upgrade the working HR database.
 The tests use real Dapper repositories and stored procedures. Successful C# and SQL
 model builds alone are not live SQL validation. For the actual database deployment,
 follow [the upgrade guide](../../docs/single-company-upgrade.md).
+
+HoursDatabaseChecks adds real Dapper/SQL scenarios for both layouts, H.MM and decimal
+precision, reappointments/recycled codes, unknown-employee recheck, raw lineage,
+metadata idempotency, overlapping periods/work dates, invalid conversion rollback,
+partial-range limits, audited delete/restore and reserved keys. It runs only in
+the disposable database alongside the existing employee/migration checks.
+
+The hours checks also exercise 002_HoursPrecision.sql: a no-op on the current
+table and the same script logic on a synthetic legacy fixture table. They verify
+in-place type conversion, identity/value preservation, idempotency and refusal
+to rewrite negative legacy data. The working database is never targeted.

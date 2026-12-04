@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using ClassLibrary.ImportAndStaging.Data;
+using ClassLibrary.HoursAndLeave.Data;
 using ClassLibrary.ImportAndStaging.Models;
 using ClassLibrary.PeoplAndEmployment.Data;
 using ClassLibrary.PeoplAndEmployment.Models;
@@ -19,6 +20,13 @@ namespace HrDashboard.Tests;
 public sealed class HrAccessTests
 {
     [Theory]
+    [InlineData("/imports/hours", null, HttpStatusCode.Unauthorized)]
+    [InlineData("/imports/hours", "HRReader", HttpStatusCode.Forbidden)]
+    [InlineData("/imports/hours", "OrdinaryUser", HttpStatusCode.Forbidden)]
+    [InlineData("/imports/hours", "HRAdmin", HttpStatusCode.OK)]
+    [InlineData("/imports/hours/71", null, HttpStatusCode.Unauthorized)]
+    [InlineData("/imports/hours/71", "HRReader", HttpStatusCode.Forbidden)]
+    [InlineData("/imports/hours/71", "HRAdmin", HttpStatusCode.OK)]
     [InlineData("/employees", null, HttpStatusCode.Unauthorized)]
     [InlineData("/employees/1", null, HttpStatusCode.Unauthorized)]
     [InlineData("/imports", null, HttpStatusCode.Unauthorized)]
@@ -54,6 +62,8 @@ public sealed class HrAccessTests
             {
                 "/imports/employees" or "/imports" => "Import centre",
                 "/employees/1" => "Employee engagement not found.",
+                "/imports/hours" => "Import hours",
+                "/imports/hours/71" => "Employee links and quantities",
                 _ => "All employment engagements"
             };
             Assert.Contains(expectedContent, await response.Content.ReadAsStringAsync());
@@ -78,6 +88,8 @@ public sealed class HrAccessTests
                 });
                 services.AddScoped<IEmployeeRepository, FixtureEmployeeRepository>();
                 services.AddSingleton<IEmployeeImportRepository, FixtureImportRepository>();
+                services.AddSingleton<IHoursImportRepository, HoursTestRepository>();
+                services.AddSingleton<IHoursRepository, HoursTestRepository>();
             });
         }
     }

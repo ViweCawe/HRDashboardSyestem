@@ -78,7 +78,7 @@ use `scripts/Grant-HrRole.sql` in the **Identity database** to grant HRAdmin or
 HRReader. The setup script does not grant privileges to an arbitrary account.
 
 Start the application and use the HRAdmin employee-import screen with the synthetic
-CSV example. Preserve source snapshot dates. Hours and leave ingestion are later slices.
+CSV example. Preserve source snapshot dates. Hours CSV ingestion is implemented; see hours-import.md. Leave ingestion remains a later slice.
 
 ## Verification boundary
 
@@ -104,7 +104,7 @@ deleted or automatically upgraded to bypass a version mismatch.
 ## Preserve an existing HR database
 
 The selected working target is `(localdb)\MSSQLLocalDB / HrDashboardDb`. Keep
-HrConnection configured for that target. For this release, run the standalone
+HrConnection configured for that target. If the legacy Company/EmploymentType tables remain, run the standalone
 legacy conversion **before** generating/publishing the complete SQL project there.
 Follow [single-company upgrade](single-company-upgrade.md); it includes backup,
 Git Bash commands, validation and recovery. Running setup no longer changes that
@@ -120,3 +120,11 @@ HrDashboardTests_Local fixtures are not modified. An existing legacy HrDashboard
 also needs the explicit conversion before publication; setup does not silently
 remove its old company/type columns or override data-loss guards. Use --checks-only
 when retaining the separate working HrDashboardDb connection.
+
+## Hours release
+
+The hours release adds batch settings and source lineage, widens MinutesQuantity
+to decimal(18,4), and adds named hours procedures. An already single-company database
+needs the in-place 002_HoursPrecision.sql migration before plan generation/publication,
+with its existing connection retained. Follow [hours deployment](hours-import.md); run --checks-only first.
+The real-SQL harness now includes hours identity/period/precision/duplicate checks.

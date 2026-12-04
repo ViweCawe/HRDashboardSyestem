@@ -15,11 +15,15 @@ CREATE TABLE [hr].[ImportBatch]
     [StatusBeforeDeletion] nvarchar(30) NULL,
     [DeletedOn] datetime2 NULL,
     [DeletedBy] nvarchar(200) NULL,
+    [HoursLayout] nvarchar(20) NULL,
+    [HoursFormat] nvarchar(20) NULL,
     CONSTRAINT [PK_ImportBatch] PRIMARY KEY ([ImportBatchId]),
     CONSTRAINT [UQ_ImportBatch_0] UNIQUE ([SourceType], [SourceAsOfDate], [FileHash]),
     CONSTRAINT [CK_ImportBatch_1] CHECK ([Status] IN ('Staged','Review','Published','Deleted')),
     CONSTRAINT [CK_ImportBatch_Deletion] CHECK ([Status] <> 'Deleted' OR
         ([StatusBeforeDeletion] IS NOT NULL AND [StatusBeforeDeletion] IN ('Staged','Review','Published') AND [DeletedOn] IS NOT NULL AND [DeletedBy] IS NOT NULL)),
+    CONSTRAINT [CK_ImportBatch_HoursLayout] CHECK ([HoursLayout] IS NULL OR [HoursLayout] IN ('Clocking','Salaried')),
+    CONSTRAINT [CK_ImportBatch_HoursFormat] CHECK ([HoursFormat] IS NULL OR [HoursFormat] IN ('HoursMinutes','DecimalHours')),
     CONSTRAINT [CK_ImportBatch_2] CHECK ([SourceType] IN ('Employees','Hours','LeaveBalances')),
     CONSTRAINT [FK_ImportBatch_3] FOREIGN KEY ([ReportingPeriodId]) REFERENCES [hr].[ReportingPeriod] ([ReportingPeriodId])
 );

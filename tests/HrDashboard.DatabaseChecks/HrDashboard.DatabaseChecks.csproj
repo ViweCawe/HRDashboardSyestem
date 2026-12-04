@@ -8,6 +8,7 @@
   <ItemGroup><ProjectReference Include="../../ClassLibrary/ClassLibrary.csproj" /></ItemGroup>
   <ItemGroup>
     <None Include="../../DashboardDatabase/Migrations/001_SingleCompany.sql" Link="SingleCompanyMigration.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../DashboardDatabase/Migrations/002_HoursPrecision.sql" Link="HoursPrecisionMigration.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../DashboardDatabase/Scripts/PostDeployment.sql" Link="PostDeployment.sql" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

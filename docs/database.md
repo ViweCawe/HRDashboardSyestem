@@ -28,11 +28,11 @@ Publication rejects a different file that would overwrite an already-published e
 
 ## Hours and leave foundation
 
-HoursEntry stores integer MinutesQuantity, an optional WorkDate, a reporting period and a category. Filtered unique indexes separate dated rows from period totals. Confirm source format and quantity basis before ingestion; a value such as 6.62 is not valid H.MM. Do not infer worked time from premium-pay quantities.
+HoursEntry stores decimal(18,4) MinutesQuantity, original SourceQuantity, source staging-row lineage, optional WorkDate, period and source category. The selected format is explicit on ImportBatch: H.MM or decimal hours. A value such as 6.62 is invalid H.MM; fractional minutes from decimal hours are retained. SQL overlap guards supplement unique indexes to prevent duplicate dates/totals across different periods. SourceReported categories do not infer worked time from premium-pay quantities. See hours-import.md.
 
 LeaveBalance retains decimal(18,4) source precision, including values such as 5.2984. Its key is employment + leave type + period. UnitCode belongs to LeaveType; TakenBasis records Period/YTD/Cycle/Unknown. Do not sum balance snapshots or cumulative Taken values across periods. Monthly balance data cannot support dated leave-event reporting.
 
-ReportingPeriod stores actual source boundaries and grain. ImportBatch.ReportingPeriodId is optional for employee snapshots. Hours/leave staging and fact tables have no ingestion procedures or UI yet.
+ReportingPeriod stores actual source boundaries and grain. ImportBatch.ReportingPeriodId is optional for employee snapshots. Hours has staging/link validation/publication and employee-profile queries. Leave ingestion remains pending.
 
 ## Security and deployment
 

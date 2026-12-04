@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Bunit;
 using ClassLibrary.DataAccess;
+using ClassLibrary.HoursAndLeave.Data;
 using ClassLibrary.ImportAndStaging.Data;
 using ClassLibrary.ImportAndStaging.Services;
 using ClassLibrary.PeoplAndEmployment.Data;
@@ -39,6 +40,7 @@ public sealed class ImportInteractionTests : BunitContext
         Services.AddScoped<HrErrorReporter>();
         Services.AddSingleton<IEmployeeImportRepository, HrAccessTests.FixtureImportRepository>();
         Services.AddSingleton<IEmployeeRepository, HrAccessTests.FixtureEmployeeRepository>();
+        Services.AddSingleton<IHoursRepository, HoursTestRepository>();
         Services.AddSingleton<EmployeeCsvReader>();
         Services.AddSingleton<EmployeeImportService>();
         Services.AddSingleton<AuthenticationStateProvider, TestAuthentication>();
@@ -99,7 +101,6 @@ public sealed class ImportInteractionTests : BunitContext
         Assert.True(ValidateButton(page).HasAttribute("disabled"));
     }
     [Theory]
-    [InlineData("Hours")]
     [InlineData("LeaveBalances")]
     public void DocumentSelectionClearsTheFileAndCannotStageAnUnsupportedSource(string type)
     {

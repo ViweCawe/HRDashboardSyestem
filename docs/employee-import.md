@@ -22,7 +22,7 @@ The following required fields describe normal imports; the historical-mode excep
 
 Code/label cells use `CODE - Description`; a standalone code is accepted as both code and provisional label. Dates accept explicit day/month/year (`dd/MM/yyyy` or `d/M/yyyy`) or year-first `yyyy/MM/dd` and ISO `yyyy-MM-dd`. For example, `2026/07/01` means 1 July 2026. US month/day dates are not guessed. National IDs and employee codes are text, preserving leading zeroes.
 
-The export can contain active and terminated engagements together. Different leave codes or hours categories belong to the later, separate import contracts; do not upload those files on the employee screen.
+The export can contain active and terminated engagements together. Hours categories use the separate Hours import workflow (hours-import.md). Leave remains a later contract; neither file belongs in the employee pipeline.
 
 `examples/employees.csv` uses invented names and non-production test identity values. It demonstrates one person returning under a new employee code, and an old code subsequently allocated to someone else. Replace only with approved synthetic identifiers when testing more specific national-ID validation later.
 

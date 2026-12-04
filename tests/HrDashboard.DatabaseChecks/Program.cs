@@ -273,6 +273,8 @@ Check((await imports.GetBatchAsync(upgradeBatch.ImportBatchId)) is { Status: "Pu
     }) == "000pA-Fix/" + tag,
     "An upgraded passport-only batch publishes with its original HR passport value");
 
+await HoursDatabaseChecks.RunAsync(factory);
+
 // Execute the actual legacy migration against synthetic legacy columns, then
 // restore the current constraint/derived comparisons as DACPAC publication does.
 var migrationBatch = await Stage(Header + "\n" + Row("MIG", "MIG", "2020/01/01", rule: ""), july);

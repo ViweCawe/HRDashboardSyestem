@@ -27,7 +27,7 @@ output is available. It is not evidence that selecting a file is publishing data
 | Promotions/transfers/history | Aligned with confirmed scope | Field changes are detected, promotions are not inferred; dated transfers require comparable prior source values |
 | HR owns passport validation | Aligned | No issuing-country/format rule; source text retained, country optional, ambiguous bindings protected |
 | Active with planned termination | Aligned | PlannedEndDate is separate; source Active status remains authoritative |
-| Separate hours/leave data | Foundation only, intentionally incomplete | Separate facts/staging/categories/periods; both ingestion choices remain disabled |
+| Separate hours/leave data | Hours CSV ingestion implemented; leave pending | Separate staging/facts/periods, date-aware hours links and employee-profile view |
 | Roles and import removal | Aligned with implemented policies | HRAdmin mutations, HRReader reads, confirmed-movement guards; deletion is reversible exclusion from reports |
 
 The model contains 22 tables and 37 model SQL sources. Original SSDT entries list
@@ -87,7 +87,7 @@ attributes stay unknown rather than being backfilled from current master fields.
 
 ### Later phases
 
-Hours/leave mappings, direct Excel ingestion, reviewed same-date corrections,
+Hours work/pay basis and cost-centre mappings, leave ingestion, direct Excel parsing, reviewed same-date corrections,
 promotion confirmation, and Cases/Training/IOD CRUD remain unfinished. This is
 consistent with the agreed phased delivery, not completion of the entire HR system.
 Monthly source snapshots cannot reconstruct day-level events between exports.

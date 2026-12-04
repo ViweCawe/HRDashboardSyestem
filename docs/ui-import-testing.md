@@ -42,7 +42,7 @@ in so your role claims refresh. Ordinary registration alone grants no HR access.
 | Employee overview and history | `/employees/{employmentId}` | HRReader or HRAdmin. |
 
 The document dropdown separates Employee Snapshot, Leave Balances and Hours.
-Hours/leave show Coming next and cannot upload through the employee pipeline.
+Hours routes to its own upload/review pipeline; Leave shows Coming next and remains disabled.
 The snapshot as-of date must be selected explicitly; it no longer defaults to today.
 
 The layout is responsive, with reusable page headings, metrics, status badges,
@@ -94,9 +94,9 @@ records/import status, with no fabricated workforce metrics.
 - Preview filters and paging apply to source rows; issues display the first 200
   with their original row numbers. National IDs and passports stay out of the preview.
 
-Hours and leave have a table/model foundation, but their import pages remain marked
-**Coming next**. This test slice handles employee CSV files only; it does not parse
-Excel workbooks or automatically classify promotions.
+Hours now has its own CSV import and employee-profile view; see hours-import.md.
+Leave remains Coming next. Neither pipeline parses Excel directly or automatically
+classifies promotions.
 
 ## If an import fails
 
@@ -224,3 +224,14 @@ unchanged and publish the HR schema separately to the working database.
 - Backfill a July snapshot missing ID and DOB in Historical mode after the baseline
   is published. Confirm the same PersonId/EmploymentId is used and DOB is retained.
   Unknown bindings must require review rather than creating anonymous people.
+
+## Test hours next
+
+Follow hours-import.md to deploy the complete matching SQL project to the existing
+HR database. From Import centre choose Hours, select layout/format/period and use
+the synthetic examples. Validate/review the source-to-minutes conversion and
+employee profile link, then publish explicitly. Unknown employees must remain
+Review until their employee import is published and links are rechecked. Verify
+Hours history on the correct employment engagement, July/all-history filtering,
+and reversible hours removal. Work Date rows support dated filtering; a monthly
+aggregate must not be displayed as an exact daily/weekly result.
