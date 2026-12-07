@@ -57,6 +57,24 @@ internal static class LeaveDatabaseChecks
         Check(multi.Status == "Staged", "Different leave types for one engagement are not mistaken for duplicate employee rows");
         await imports.PublishAsync(multi.ImportBatchId);
         Check((await leave.GetBalancesAsync(august.PeriodEnd, employmentId, history: true)).Count == 3, "Leave history preserves earlier and later monthly snapshots");
+
+        var september = new LeaveImportOptions(new(2026, 9, 1), new(2026, 9, 30));
+        var commaCsv = header.Replace(',', ';') + $"\n{code};{type};15;9,5;1,25;0,5;10,25";
+        var commaBatch = await imports.StageAsync("synthetic-comma-leave.csv", Hash(commaCsv), september,
+            "leave-checks", reader.Read(commaCsv, september, ";"));
+        await imports.PublishAsync(commaBatch.ImportBatchId);
+        Check((await leave.GetBalancesAsync(september.PeriodEnd, employmentId)).Single(row => row.LeaveTypeCode == type)
+            is { Taken: 0.5m, AccruedThisPeriod: 1.25m, BalanceCarriedForward: 10.25m },
+            "Decimal-comma source days publish with exact decimal values through the existing SQL contract");
+
+        var unmappedCsv = header + $",\n{code},{type},15,10,0,0,10,0";
+        var october = new LeaveImportOptions(new(2026, 10, 1), new(2026, 10, 31));
+        var unmappedBatch = await Stage(unmappedCsv, october);
+        Check(unmappedBatch.Status == "Review" && (await imports.GetIssuesAsync(unmappedBatch.ImportBatchId))
+            .Any(issue => issue.RuleCode == "UnmappedLeaveColumn"),
+            "Values under unnamed export columns remain staged with review issues");
+        await Rejected(() => imports.PublishAsync(unmappedBatch.ImportBatchId), 50001,
+            "Unmapped source values cannot be silently discarded during leave publication");
         var draft = new LeaveRequestDraft(employmentId, type, [new() { LeaveDate = new(2026, 7, 31), Days = 0.5m }, new() { LeaveDate = new(2026, 8, 3), Days = 1 }], "Synthetic request");
         var requestId = await leave.CreateAsync(draft, "leave-checks");
         var repeatedId = await leave.CreateAsync(draft, "leave-checks");

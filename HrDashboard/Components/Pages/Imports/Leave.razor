@@ -76,6 +76,7 @@
         <h3>Required leave balance columns</h3>
         <p>Employee Code (or EmployeeCode), @string.Join(", ", LeaveCsvReader.RequiredColumns).</p>
         <p>Display Name is optional. Date Engaged can resolve recycled employee codes. No ID or passport is needed.</p>
+        <p>Empty spacer columns are allowed. A value under an unnamed heading requires source correction; values are never shifted. Decimal commas (1,25) and dots (1.25) are accepted without thousands separators.</p>
         <p>The Sage Period End Date metadata row is supported and must match your selected end date. Keep all original quantities; the import does not recalculate the report.</p>
         <a href="examples/leave-balances.csv" download>Download a synthetic leave balance example</a>
     </aside>

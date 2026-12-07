@@ -32,6 +32,17 @@ Navigation uses the shared layout and highlights the current section, including 
 
 Required headings are EmployeeCode (or Employee Code), Leave Definition Code, Entitlement, Balance Brought Forward, Accrued This Period, Taken and Balance Carried Forward. Display Name is optional raw metadata. Optional Date Engaged disambiguates recycled codes. No ID/passport is needed for hours or leave linking.
 
+Extra spaces, tabs and line breaks in headings are normalized for matching, while the raw named headings are retained. Multiple unnamed spacer columns are accepted when their cells are empty. A populated unnamed column, including a zero, creates an UnmappedLeaveColumn review issue: the reader does not discard it, shift values or fill missing required quantities. Raw data retains unnamed fields by their physical column position. Real duplicated named headings remain blocked, with the conflicting positions shown.
+
+Decimal dots and commas both mean fractional days: `1,25` and `1.25` are 1.25 days. Thousands grouping, mixed separators and more than four decimal places are rejected. A semicolon-delimited file can contain unquoted decimal commas; a comma-delimited file must quote comma-containing values. Select the actual CSV delimiter. For example, a clean synthetic source row is:
+
+```csv
+Employee Code;Display Name;Leave Definition Code;Entitlement;Balance Brought Forward;Accrued This Period;Taken;Balance Carried Forward
+EX002;Test Employee;EX_STUDY;10;10;0;0;10
+```
+
+Each of the five numeric values must be beneath its named heading. A pasted table or space-separated description cannot establish CSV field positions. Correct merged/misaligned export headers rather than deleting columns containing values.
+
 The Sage `Period End Date,31/07/2026` metadata row is accepted before or after the header, and must agree with the selected end. A Period End Date column, if supplied on records, must also agree. Dates accept d/M/yyyy, dd/MM/yyyy, yyyy/MM/dd and yyyy-MM-dd. The reader retains physical source row numbers and raw JSON. Limits remain 5 MB and 20,000 records.
 
 Source quantities retain decimal(18,4) precision. Missing/malformed quantities are review errors, not invented zeros. Entitlement and Taken cannot be negative; negative brought/accrued/carried adjustments are preserved. Balance equations are not recalculated or forced to balance because source adjustments may exist.

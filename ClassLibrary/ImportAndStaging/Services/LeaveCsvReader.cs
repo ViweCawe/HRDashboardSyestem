@@ -32,7 +32,8 @@ public sealed class LeaveCsvReader
             }
         }
 
-        bool IsPeriodRow(string[] row) => row.Length > 0 && row[0].Trim().TrimStart('\uFEFF').Equals("Period End Date", StringComparison.OrdinalIgnoreCase);
+        bool IsPeriodRow(string[] row) => row.Length > 0
+            && NormalizeHeader(row[0]).Equals("Period End Date", StringComparison.OrdinalIgnoreCase);
         void CheckPeriod(string? value)
         {
             if (!TryDate(value, out var date) || date != options.PeriodEnd.Date)
@@ -48,15 +49,22 @@ public sealed class LeaveCsvReader
             headers = ReadFields();
         }
 
-        headers = headers.Select(value => value.Trim().TrimStart('\uFEFF')).ToArray();
+        var sourceHeaders = headers.Select(value => value.Trim().TrimStart('\uFEFF')).ToArray();
+        headers = sourceHeaders.Select(NormalizeHeader).ToArray();
         if (headers.Length == 1 && (headers[0].Contains(',') || headers[0].Contains(';')))
         {
             throw new InvalidDataException("The CSV header uses another delimiter. Select comma or semicolon to match the file.");
         }
 
-        if (headers.Distinct(StringComparer.OrdinalIgnoreCase).Count() != headers.Length)
+        var duplicate = headers.Select((name, index) => (Name: name, Position: index + 1))
+            .Where(column => column.Name.Length > 0)
+            .GroupBy(column => column.Name, StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault(group => group.Count() > 1);
+        if (duplicate is not null)
         {
-            throw new InvalidDataException("The CSV contains duplicate column names.");
+            throw new InvalidDataException($"The CSV repeats named column '{duplicate.Key}' at columns "
+                + string.Join(", ", duplicate.Select(column => column.Position))
+                + ". Keep one named column for each field. Empty spacer columns are allowed.");
         }
 
         var employeeHeaders = headers.Where(header => header.Equals("EmployeeCode", StringComparison.OrdinalIgnoreCase) || header.Equals("Employee Code", StringComparison.OrdinalIgnoreCase)).ToArray();
@@ -69,6 +77,28 @@ public sealed class LeaveCsvReader
         if (missing.Length > 0)
         {
             throw new InvalidDataException("Missing leave columns: " + string.Join(", ", missing));
+        }
+
+        var headerIndexes = headers.Select((name, index) => (Name: name, Index: index))
+            .Where(column => column.Name.Length > 0)
+            .ToDictionary(column => column.Name, column => column.Index, StringComparer.OrdinalIgnoreCase);
+        var unnamedColumns = headers.Select((name, index) => (Name: name, Index: index))
+            .Where(column => column.Name.Length == 0)
+            .Select(column => column.Index)
+            .ToArray();
+        // Retain source positions without allowing duplicate empty dictionary keys.
+        // Named keys remain unchanged so existing staged files can be revalidated.
+        var rawKeys = sourceHeaders.ToArray();
+        var reservedKeys = new HashSet<string>(sourceHeaders.Where(header => header.Length > 0), StringComparer.OrdinalIgnoreCase);
+        foreach (var index in unnamedColumns)
+        {
+            var key = $"[Unnamed column {index + 1}]";
+            while (!reservedKeys.Add(key))
+            {
+                key += "_";
+            }
+
+            rawKeys[index] = key;
         }
 
         var rows = new List<PreparedLeaveRow>();
@@ -94,20 +124,37 @@ public sealed class LeaveCsvReader
                 throw new InvalidDataException($"Row {sourceRow} does not match the header column count.");
             }
 
-            var raw = headers.Zip(values).ToDictionary(pair => pair.First, pair => pair.Second, StringComparer.OrdinalIgnoreCase);
-            string? Get(string name) => raw.TryGetValue(name, out var value) && !string.IsNullOrWhiteSpace(value) ? value.Trim() : null;
+            var raw = rawKeys.Zip(values).ToDictionary(pair => pair.First, pair => pair.Second, StringComparer.OrdinalIgnoreCase);
+            string? Get(string name) => headerIndexes.TryGetValue(name, out var index)
+                && !string.IsNullOrWhiteSpace(values[index]) ? values[index].Trim() : null;
             var before = issues.Count;
             void Issue(string field, string code, string message) => issues.Add(new ImportIssue { SourceRowNumber = sourceRow, SourceField = field, RuleCode = code, Message = message, Severity = "Error" });
             decimal? Quantity(string field, bool allowNegative = true)
             {
                 var value = Get(field);
-                if (value is null || (value.Contains('.') && value.Length - value.IndexOf('.') - 1 > 4) || !decimal.TryParse(value, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var quantity) || decimal.Round(quantity, 4) != quantity || (quantity > 99999999999999.9999m || quantity < -99999999999999.9999m) || (!allowNegative && quantity < 0))
+                var number = value?.Replace(',', '.');
+                if (value is null || number is null || (value.Contains(',') && value.Contains('.'))
+                    || (number.Contains('.') && number.Length - number.IndexOf('.') - 1 > 4)
+                    || !decimal.TryParse(number, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+                        CultureInfo.InvariantCulture, out var quantity)
+                    || decimal.Round(quantity, 4) != quantity
+                    || quantity > 99999999999999.9999m || quantity < -99999999999999.9999m
+                    || (!allowNegative && quantity < 0))
                 {
-                    Issue(field, "InvalidLeaveQuantity", "Supply a number with a decimal dot and up to four decimal places. Values are not rounded or replaced with zero.");
+                    Issue(field, "InvalidLeaveQuantity", "Supply a number with a decimal comma or dot and up to four decimal places, without thousands separators. Values are not rounded or replaced with zero.");
                     return null;
                 }
 
                 return quantity;
+            }
+
+            foreach (var index in unnamedColumns)
+            {
+                if (!string.IsNullOrWhiteSpace(values[index]))
+                {
+                    Issue($"Unnamed column {index + 1}", "UnmappedLeaveColumn",
+                        "This column has a value but no heading. Correct the source heading/alignment; values are not shifted or discarded.");
+                }
             }
 
             var record = new LeaveImportRecord
@@ -162,6 +209,9 @@ public sealed class LeaveCsvReader
 
         return new(rows, issues);
     }
+
+    private static string NormalizeHeader(string value) =>
+        string.Join(" ", value.TrimStart('\uFEFF').Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     private static bool TryDate(string? text, out DateTime date) => DateTime.TryParseExact(text, ["dd/MM/yyyy", "d/M/yyyy", "yyyy/MM/dd", "yyyy-MM-dd"], CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
 }
