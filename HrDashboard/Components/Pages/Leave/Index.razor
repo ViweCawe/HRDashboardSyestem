@@ -3,34 +3,11 @@
 @rendermode InteractiveServer
 
 <PageTitle>Leave Management · HR Dashboard</PageTitle>
-<PageHeader Title="Leave Management" Eyebrow="LEAVE &amp; BALANCES" Description="Capture requests, record HR decisions and review published Sage leave balances.">
+<PageHeader Title="Leave Management" Eyebrow="LEAVE DAYS TAKEN" Description="View imported days taken across employees, periods and leave types.">
     <Actions>
         <AuthorizeView Policy="@HrPolicies.Import">
-            <a class="btn btn-outline-primary" href="imports/leave">Import leave balances</a>
-            <a class="btn btn-primary" href="leave/new">Capture leave request</a>
+            <a class="btn btn-primary" href="imports/leave">Import leave balances</a>
         </AuthorizeView>
     </Actions>
 </PageHeader>
-<nav class="hr-tabs" aria-label="Leave sections">
-    <a class="@(Balances ? "" : "active")" href="leave" aria-current="@(Balances ? null : "page")">Requests</a>
-    <a class="@(Balances ? "active" : "")" href="leave?view=balances" aria-current="@(Balances ? "page" : null)">Balances and history</a>
-</nav>
-@if (Balances)
-{
-    <EmployeeLeave />
-}
-
-else
-{
-    <LeaveRequests @key="Employee" EmploymentId="@Employee" />
-}
-
-@code
-{
-    [SupplyParameterFromQuery(Name = "view")]
-    public string? View { get; set; }
-
-    [SupplyParameterFromQuery(Name = "employee")]
-    public long? Employee { get; set; }
-    private bool Balances => View == "balances";
-}
+<EmployeeLeave />

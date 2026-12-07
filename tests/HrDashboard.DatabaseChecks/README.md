@@ -50,3 +50,6 @@ The hours checks also exercise 002_HoursPrecision.sql: a no-op on the current
 table and the same script logic on a synthetic legacy fixture table. They verify
 in-place type conversion, identity/value preservation, idempotency and refusal
 to rewrite negative legacy data. The working database is never targeted.
+
+
+Organization report checks cover the days-taken leave matrix (including totals beyond a page, distinct source codes, historical department/cost-centre assignment and partial-period exclusion), all-employee Hours filters/totals, and filtered workforce line/pie source counts. Leave-request UI/repository workflows are retired; stored SQL audit definitions remain retained. The harness compiles on this environment; executing these scenarios requires the explicitly disposable SQL database described above.

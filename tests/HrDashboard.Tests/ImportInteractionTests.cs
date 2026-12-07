@@ -191,7 +191,9 @@ public sealed class ImportInteractionTests : BunitContext
         Assert.Contains("SAL - Salaried", page.Markup);
         Assert.Contains("87 matching people", page.Markup); // Only one paged row in this fixture.
         Assert.DoesNotContain("+10", page.Markup);
-        Assert.Empty(page.FindComponents<WorkforceBreakdown>());
+        Assert.Empty(page.FindComponents<WorkforceAnalytics>());
+        Assert.Empty(page.FindComponents<CategoryDistributionChart>());
+        Assert.Empty(page.FindComponents<CategoryComparisonChart>());
     }
     [Fact]
     public void WorkforceCanCompareLastDecemberAndCustomSourceDates()

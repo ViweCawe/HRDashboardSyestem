@@ -21,7 +21,6 @@ using Microsoft.JSInterop;
 using Xunit;
 using ImportPage = HrDashboard.Components.Pages.Imports.Leave;
 using BatchPage = HrDashboard.Components.Pages.Imports.LeaveBatch;
-using CapturePage = HrDashboard.Components.Pages.Leave.New;
 using EmployeePage = HrDashboard.Components.Pages.Employees.Overview;
 
 namespace HrDashboard.Tests;
@@ -51,6 +50,72 @@ public sealed class LeaveInteractionTests : BunitContext
         Services.AddSingleton<LeaveCsvReader>();
         Services.AddSingleton<LeaveImportService>();
         Services.AddSingleton<AuthenticationStateProvider>(authentication);
+    }
+
+    [Fact]
+    public void WorkforceRendersPieLineAndGroupedBarChartsFromReportedValues()
+    {
+        var page = Render<WorkforceAnalytics>(parameters => parameters.Add(value => value.ReportingDate, new DateTime(2026, 9, 30)));
+        Assert.Equal(2, page.FindComponents<CategoryDistributionChart>().Count);
+        Assert.All(page.FindComponents<CategoryDistributionChart>(), chart =>
+        {
+            Assert.True(chart.Instance.Pie);
+            Assert.Equal(90m, Assert.Single(chart.Instance.Values).Value);
+            Assert.Single(chart.FindAll("path"));
+        });
+        Assert.Equal(3, page.FindComponents<CategoryComparisonChart>().Count);
+        var department = page.FindComponents<CategoryComparisonChart>().Single(chart => chart.Instance.Title == "Departments");
+        var comparison = Assert.Single(department.Instance.Values);
+        Assert.Equal(90m, comparison.Selected);
+        Assert.Equal(79m, comparison.Comparison);
+        var trend = page.FindComponent<MonthlyLineChart>().Instance;
+        Assert.Equal(2, trend.Series.Count);
+        Assert.Equal(3, trend.Series[0].Points.Count);
+        Assert.All(trend.Series[0].Points, point => Assert.Equal(87m, point.Value));
+        Assert.All(trend.Series[1].Points, point => Assert.Equal(80m, point.Value));
+    }
+
+    [Fact]
+    public void WorkforceFiltersReachBothPeriodComparisonsAndMonthlyTrend()
+    {
+        var data = (HrAccessTests.FixtureEmployeeRepository)Services.GetRequiredService<IEmployeeRepository>();
+        var page = Render<WorkforceAnalytics>(parameters => parameters.Add(value => value.ReportingDate, new DateTime(2026, 9, 30)));
+        page.Find("#filter-Department").Change("5");
+        page.Find("#employee-search").Change("EX002");
+        page.FindAll("button").Single(button => button.TextContent == "Apply filters").Click();
+        Assert.Equal(5, data.LastTrendQuery!.DepartmentId);
+        Assert.Equal("EX002", data.LastTrendQuery.Search);
+        Assert.Equal(data.LastWorkforceQuery, data.LastTrendQuery);
+        Assert.Equal(new DateTime(2026, 7, 1), data.LastTrendFrom);
+        page.Find("#workforce-pie-period").Change("comparison");
+        Assert.All(page.FindComponents<CategoryDistributionChart>(), chart =>
+            Assert.Equal(79m, Assert.Single(chart.Instance.Values).Value));
+    }
+
+    [Fact]
+    public void WorkforceMissingSnapshotsDoNotBecomeZeroOrDrawPieSegments()
+    {
+        var data = (HrAccessTests.FixtureEmployeeRepository)Services.GetRequiredService<IEmployeeRepository>();
+        data.HasMonthlySnapshots = false;
+        var page = Render<WorkforceAnalytics>();
+        Assert.All(page.FindComponent<MonthlyLineChart>().Instance.Series,
+            series => Assert.All(series.Points, point => Assert.Null(point.Value)));
+        Assert.Empty(page.FindAll(".hr-donut path, .hr-bar-chart rect"));
+        Assert.Contains("Unavailable", page.Markup);
+    }
+
+    [Fact]
+    public void PieSegmentsShowSharesAndHandleACompleteCircle()
+    {
+        var page = Render<CategoryDistributionChart>(parameters => parameters
+            .Add(value => value.Pie, true)
+            .Add(value => value.Values, new CategoryDistributionValue[] { new("Permanent", 3), new("Seasonal", 1) }));
+        Assert.Equal(2, page.FindAll("path").Count);
+        Assert.Contains("75%", page.Markup);
+        Assert.Contains("25%", page.Markup);
+        page.Render(parameters => parameters.Add(value => value.Values, new CategoryDistributionValue[] { new("Permanent", 4) }));
+        Assert.Contains("A 85 85 0 1 1 100 185", page.Find("path").GetAttribute("d"));
+        Assert.Contains("100%", page.Markup);
     }
 
     [Fact]
@@ -111,88 +176,6 @@ public sealed class LeaveInteractionTests : BunitContext
     }
 
     [Fact]
-    public void HrCapturesActualPartialDaysForTheSelectedEngagement()
-    {
-        Services.GetRequiredService<NavigationManager>().NavigateTo("leave/new?employee=101");
-        var page = Render<CapturePage>();
-        page.Find("#request-type").Change("EX_ANNUAL");
-        page.Find(".leave-date").Change("2026-07-31");
-        page.Find(".leave-days").Change("0.5");
-        page.Find("#add-leave-date").Click();
-        page.FindAll(".leave-date")[1].Change("2026-08-03");
-        page.FindAll(".leave-days")[1].Change("1");
-        page.Find("form").Submit();
-        page.WaitForAssertion(() => Assert.NotNull(repository.Draft));
-        Assert.Equal(101, repository.Draft!.EmploymentId);
-        Assert.Equal(1.5m, repository.Draft.Dates.Sum(day => day.Days));
-        Assert.Equal("leave-admin", repository.Actor);
-        Assert.EndsWith("leave?employee=101", Services.GetRequiredService<NavigationManager>().Uri);
-    }
-
-    [Fact]
-    public void MissingDateAllocationsCannotCreateRequests()
-    {
-        Services.GetRequiredService<NavigationManager>().NavigateTo("leave/new?employee=101");
-        var page = Render<CapturePage>();
-        page.Find("#request-type").Change("EX_ANNUAL");
-        page.Find("form").Submit();
-        Assert.Null(repository.Draft);
-        Assert.Contains("every allocation", page.Markup);
-    }
-
-    [Fact]
-    public void InvalidNumericInputCannotSubmitAnEarlierValidDayAmount()
-    {
-        Services.GetRequiredService<NavigationManager>().NavigateTo("leave/new?employee=101");
-        var page = Render<CapturePage>();
-        page.Find("#request-type").Change("EX_ANNUAL");
-        page.Find(".leave-date").Change("2026-07-31");
-        page.Find(".leave-days").Change("0.5");
-        page.Find(".leave-days").Change("invalid");
-        page.Find("form").Submit();
-        Assert.Null(repository.Draft);
-        Assert.NotEmpty(page.FindAll(".validation-errors"));
-    }
-
-    [Fact]
-    public void ApprovingLeaveRequiresConfirmationAndRecordsTheActor()
-    {
-        AddPendingRequest();
-        var page = Render<LeaveRequests>(parameters => parameters.Add(value => value.EmploymentId, 101));
-        page.FindAll("button").Single(button => button.TextContent == "Approve").Click();
-        Assert.Equal(0, repository.DecisionCalls);
-        page.Find("#confirm-leave-status").Click();
-        page.WaitForAssertion(() => Assert.Equal("Approved", repository.Requests[0].Status));
-        Assert.Equal("leave-admin", repository.Actor);
-        Assert.Contains("Leave decision saved", page.Markup);
-    }
-
-    [Fact]
-    public void DecisionRechecksAuthorizationAfterThePageWasOpened()
-    {
-        AddPendingRequest();
-        var page = Render<LeaveRequests>();
-        page.FindAll("button").Single(button => button.TextContent == "Approve").Click();
-        authentication.Role = "HRReader";
-        page.Find("#confirm-leave-status").Click();
-        page.WaitForAssertion(() => Assert.Contains("administrator access", page.Markup));
-        Assert.Equal(0, repository.DecisionCalls);
-    }
-
-    [Fact]
-    public void ReaderSeesHistoryAndBalancesWithoutDecisionControls()
-    {
-        authentication.Role = "HRReader";
-        AddPendingRequest();
-        var page = Render<LeaveRequests>();
-        Assert.DoesNotContain(page.FindAll("button"), button => button.TextContent == "Approve");
-        Assert.Empty(page.FindAll("a[href='leave/new']"));
-        page.FindAll("button").Single(button => button.TextContent == "Details / history").Click();
-        page.WaitForAssertion(() => Assert.Contains("0.5 days", page.Markup));
-        Assert.Contains("synthetic-admin", page.Markup);
-    }
-
-    [Fact]
     public void EmployeeTabsRenderOnlyTheSelectedFeature()
     {
         var page = Render<EmployeePage>(parameters => parameters.Add(value => value.EmploymentId, 101));
@@ -211,7 +194,7 @@ public sealed class LeaveInteractionTests : BunitContext
     public void DashboardReadsActualRepositoryValuesAndCanChangeThePeriod()
     {
         var page = Render<DashboardContent>();
-        Assert.Equal(6, page.FindComponents<MonthlyLineChart>().Count);
+        Assert.Equal(5, page.FindComponents<MonthlyLineChart>().Count);
         Assert.Contains("87", page.Markup);
         Assert.Contains("25%", page.Markup);
         Assert.Contains("Sage reported days taken", page.Markup);
@@ -249,7 +232,155 @@ public sealed class LeaveInteractionTests : BunitContext
         page.WaitForAssertion(() => Assert.Contains("active", page.Find("a[href='employees']").ClassList));
     }
 
-    private void AddPendingRequest() => repository.Requests.Add(new() { LeaveRequestId = 901, EmploymentId = 101, EmployeeCode = "EX002", DisplayName = "Alex Example", LeaveTypeCode = "EX_ANNUAL", Status = "Pending", StartDate = new(2026, 7, 15), EndDate = new(2026, 7, 15), Days = 0.5m, Version = BitConverter.GetBytes(1L) });
+    [Fact]
+    public void LeaveOverviewPivotsEmployeesAndUsesFullPopulationTotals()
+    {
+        var page = Render<LeaveOverview>();
+        var table = page.Find("#leave-overview-grid table");
+        Assert.Contains("Unpaid", table.TextContent);
+        Assert.Contains("Injury on Duty", table.TextContent);
+        Assert.Contains("Union Leave", table.TextContent);
+        Assert.Contains("Family Responsibility", table.TextContent);
+        Assert.Contains("ANN_15", table.TextContent);
+        Assert.Single(table.QuerySelectorAll("tbody tr"));
+        Assert.Contains("0.5", table.QuerySelector("tbody")!.TextContent);
+        Assert.Contains("10", table.QuerySelector("tfoot")!.TextContent);
+        Assert.Contains("65", table.QuerySelector("tfoot")!.TextContent);
+        Assert.Contains("80 engagements", page.Markup);
+        Assert.Single(page.FindAll("a[href='employees/101?tab=leave']"));
+        Assert.Equal(2, page.FindComponents<LeaveDistributionChart>().Count);
+    }
+
+    [Fact]
+    public void LeaveOverviewFiltersDatesDepartmentAndCostCentreBeforePaging()
+    {
+        var page = Render<LeaveOverview>();
+        page.FindAll("button").Single(button => button.TextContent == "Next").Click();
+        Assert.Equal(50, repository.LastOverviewQuery!.Offset);
+        page.Find("#leave-overview-from").Change("2026-07-01");
+        page.Find("#leave-overview-to").Change("2026-08-31");
+        page.Find("#leave-overview-department").Change("5");
+        page.Find("#leave-overview-cost-centre").Change("4");
+        page.Find("#leave-overview-search").Change("EX002");
+        page.Find("#apply-leave-overview").Click();
+        Assert.Equal(new DateTime(2026, 7, 1), repository.LastOverviewQuery!.FromDate);
+        Assert.Equal(new DateTime(2026, 8, 31), repository.LastOverviewQuery.ToDate);
+        Assert.Equal(5, repository.LastOverviewQuery.DepartmentId);
+        Assert.Equal(4, repository.LastOverviewQuery.CostCentreId);
+        Assert.Equal("EX002", repository.LastOverviewQuery.Search);
+        Assert.Equal(0, repository.LastOverviewQuery.Offset);
+    }
+
+    [Fact]
+    public void LeaveGridDistinguishesMissingTypeFromAnExplicitZero()
+    {
+        repository.OverviewReport.Cells[0].DaysTaken = 0;
+        var page = Render<LeaveOverview>();
+        var cells = page.FindAll("#leave-overview-grid tbody td");
+        Assert.Contains(cells, cell => cell.TextContent.Trim() == "0");
+        Assert.Contains(cells, cell => cell.TextContent.Trim() == "—");
+    }
+
+    [Fact]
+    public void LeaveOverviewHasNoRequestCaptureOrApprovalControls()
+    {
+        var page = Render<HrDashboard.Components.Pages.Leave.Index>();
+        Assert.Single(page.FindComponents<LeaveOverview>());
+        Assert.Empty(page.FindComponents<LeaveBalanceHistory>());
+        Assert.Empty(page.FindAll("a[href='leave/new']"));
+        Assert.DoesNotContain("Approve", page.Markup);
+        Assert.DoesNotContain("Requests", page.Markup);
+    }
+    [Fact]
+    public void IndividualLeaveUsesTheSameGridWithOptionalSourceHistory()
+    {
+        var page = Render<EmployeeLeave>(parameters => parameters.Add(value => value.EmploymentId, 101));
+        Assert.Equal(101, repository.LastOverviewQuery!.EmploymentId);
+        Assert.Empty(page.FindComponents<LeaveBalanceHistory>());
+        page.FindAll("button").Single(button => button.TextContent.Trim() == "Show detailed source balance history").Click();
+        Assert.Single(page.FindComponents<LeaveBalanceHistory>());
+    }
+
+    [Fact]
+    public void OrganizationHoursShowAllEmployeesAndKeepSummaryIndependentOfPaging()
+    {
+        var fixture = (HoursTestRepository)Services.GetRequiredService<IHoursRepository>();
+        var page = Render<HrDashboard.Components.Pages.Hours.Index>();
+        Assert.Contains("80", page.Markup);
+        Assert.Contains("900", page.Markup);
+        Assert.Single(page.FindAll("#organization-hours tbody tr"));
+        Assert.Single(page.FindAll("a[href='employees/101?tab=hours']"));
+        Assert.Contains("138.02", page.Markup);
+        Assert.Contains("138.0333", page.Markup);
+        page.FindAll("button").Single(button => button.TextContent == "Next").Click();
+        Assert.Equal(50, fixture.LastOverviewQuery!.Offset);
+        Assert.Contains("120 matching records", page.Markup);
+    }
+
+    [Fact]
+    public void OrganizationHoursFiltersReachTheRepositoryAndResetPaging()
+    {
+        var fixture = (HoursTestRepository)Services.GetRequiredService<IHoursRepository>();
+        var page = Render<HrDashboard.Components.Pages.Hours.Index>();
+        page.FindAll("button").Single(button => button.TextContent == "Next").Click();
+        page.Find("#hours-overview-from").Change("2026-07-01");
+        page.Find("#hours-overview-to").Change("2026-07-31");
+        page.Find("#hours-overview-department").Change("5");
+        page.Find("#hours-overview-cost-centre").Change("4");
+        page.Find("#hours-overview-category").Change("1");
+        page.Find("#hours-overview-layout").Change("Contract");
+        page.Find("#hours-overview-search").Change("EX002");
+        page.Find("#apply-hours-overview").Click();
+        Assert.Equal(5, fixture.LastOverviewQuery!.DepartmentId);
+        Assert.Equal(4, fixture.LastOverviewQuery.CostCentreId);
+        Assert.Equal(1, fixture.LastOverviewQuery.CategoryId);
+        Assert.Equal("Contract", fixture.LastOverviewQuery.Layout);
+        Assert.Equal("EX002", fixture.LastOverviewQuery.Search);
+        Assert.Equal(0, fixture.LastOverviewQuery.Offset);
+        Assert.Equal(new DateTime(2026, 7, 31), fixture.LastOverviewQuery.ToDate);
+    }
+
+    [Fact]
+    public void OrganizationHoursMissingNormalHoursRemainUnavailable()
+    {
+        var fixture = (HoursTestRepository)Services.GetRequiredService<IHoursRepository>();
+        fixture.OrganizationReport.Summary.NormalHours = null;
+        var page = Render<HrDashboard.Components.Pages.Hours.Index>();
+        Assert.Contains("Unavailable", page.Markup);
+    }
+
+    [Fact]
+    public void InvalidReadRangesClearStaleReportsAndDoNotQueryAgain()
+    {
+        var page = Render<LeaveOverview>();
+        var previous = repository.LastOverviewQuery;
+        page.Find("#leave-overview-to").Change("1900-01-01");
+        page.Find("#apply-leave-overview").Click();
+        Assert.Contains("valid leave period", page.Markup);
+        Assert.Empty(page.FindAll("#leave-overview-grid"));
+        Assert.Same(previous, repository.LastOverviewQuery);
+    }
+
+    [Fact]
+    public void ReadAccessIsRecheckedOnOverviewRefresh()
+    {
+        var page = Render<LeaveOverview>();
+        var previous = repository.LastOverviewQuery;
+        authentication.Role = "OrdinaryUser";
+        page.Find("#apply-leave-overview").Click();
+        Assert.Contains("HR access is required", page.Markup);
+        Assert.Same(previous, repository.LastOverviewQuery);
+        Assert.Empty(page.FindAll("#leave-overview-grid"));
+    }
+
+    [Fact]
+    public void HoursNavigationHighlightsTheOrganizationPage()
+    {
+        Services.GetRequiredService<NavigationManager>().NavigateTo("hours");
+        var page = Render<NavMenu>();
+        Assert.Contains("active", page.Find("a[href='hours']").ClassList);
+    }
+
     private sealed class MutableAuthentication : AuthenticationStateProvider
     {
         public string Role { get; set; } = "HRAdmin";

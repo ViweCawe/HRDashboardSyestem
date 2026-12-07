@@ -7,6 +7,28 @@ namespace ClassLibrary.PeoplAndEmployment.Data;
 
 public sealed class EmployeeRepository(ISqlConnectionFactory connections) : IEmployeeRepository
 {
+    public async Task<IReadOnlyList<EmployeeWorkforceTrendPoint>> GetWorkforceTrendAsync(EmployeeWorkforceQuery query,
+        DateTime fromDate, CancellationToken cancellationToken = default)
+    {
+        if (fromDate.Date > query.AsOfDate.Date || (query.AsOfDate.Year - fromDate.Year) * 12 + query.AsOfDate.Month - fromDate.Month > 23)
+        {
+            throw new InvalidDataException("Choose a workforce trend period of up to 24 calendar months.");
+        }
+        await using var connection = await connections.OpenAsync(cancellationToken);
+        return (await connection.QueryAsync<EmployeeWorkforceTrendPoint>(new CommandDefinition("hr.spEmployee_WorkforceTrend", new
+        {
+            FromDate = fromDate.Date,
+            AsOfDate = query.AsOfDate.Date,
+            Search = string.IsNullOrWhiteSpace(query.Search) ? null : query.Search.Trim(),
+            query.StatusId,
+            query.CompanyRuleId,
+            query.CostCentreId,
+            query.DepartmentId,
+            query.RemunerationDefinitionId,
+            query.WorkPatternId
+        }, commandType: CommandType.StoredProcedure, cancellationToken: cancellationToken))).AsList();
+    }
+
     public async Task<EmployeeWorkforceReport> GetWorkforceAsync(EmployeeWorkforceQuery query, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(query.Offset);

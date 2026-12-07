@@ -2,24 +2,37 @@
 
 ## Confirmed source contract
 
-HR confirmed that Sage leave quantities are **days** and **Taken is for the report's period**, for example 1–30 September. HR will also capture leave requests in this application. These are independent data sources: publishing balances does not create dated leave requests, and approving a request does not overwrite Sage's balance.
+HR confirmed that Sage leave quantities are **days** and **Taken is for the report's period**, for example 1–30 September. The main Leave Management grid shows **days taken only**, as confirmed against the Scope board’s New layout. Source balance snapshots remain retained for reconciliation.
 
 ## Page responsibilities
 
 | Route | Purpose |
 | --- | --- |
-| `/` and `/dashboard` | Organization-wide KPIs, monthly line graphs and workforce comparisons |
-| `/employees` | Searchable/filterable employee list and Total, Active, On leave and Inactive KPIs |
+| `/` and `/dashboard` | Organization-wide KPIs, monthly line graphs and workforce pie/bar comparisons |
+| `/employees` | Searchable/filterable employee list and Total, Active, Inactive and engagement KPIs |
 | `/employees/{EmploymentId}` | Details tab, employment engagements, snapshots and detected changes |
-| `/employees/{EmploymentId}?tab=leave` | Individual balances/history, requests, status decisions and audit history |
-| `/employees/{EmploymentId}?tab=hours` | Existing linked hours, source quantities, overtime and history controls |
-| `/leave` | Request search, date/status filters and paged results |
-| `/leave?view=balances` | Published balances, employee search, as-of selection, history and paging |
-| `/leave/new` | HR capture of a Pending request with explicit dated day allocations |
+| `/employees/{EmploymentId}?tab=leave` | Individual days-taken grid and optional detailed source balance history |
+| `/employees/{EmploymentId}?tab=hours` | Linked source hours and employee history controls |
+| `/leave` | Organization-wide days-taken matrix, period/department/cost-centre filters and totals |
+| `/hours` | All employee hours, with source periods, categories and filters |
 | `/imports/leave` | Sage balance upload and explicit validation |
-| `/imports/leave/{BatchId}` | Review, recheck employee links, publish, remove and restore a balance import |
+| `/imports/leave/{BatchId}` | Review, recheck employee links, publish, remove and restore an import |
 
-Navigation uses the shared layout and highlights the current section, including nested employee and leave pages. Existing employee/hours routes remain valid. Workforce comparisons and category breakdowns have moved from Employees to the expandable Dashboard analysis section. No new front-end, API or chart packages are needed.
+Shared navigation highlights the active section. Workforce analytics are visible on Dashboard; Employees contains only the list and employee KPIs. No new front-end, API or chart packages are required.
+
+## New leave grid
+
+One employment engagement appears per row, identified by code, name and engagement date. Columns follow the Scope board: Unpaid, Injury on Duty, Maternity, Paternity Leave, Union Leave, Study Leave and Family Responsibility. Additional published codes such as ANN_15, ACC_ANN_15 and SICK_30 appear as separate columns. Accrual/annual variants are never silently combined.
+
+Cells sum published Days/Period Taken for complete source periods inside the selected date range. Explicit imported zero is **0**; no source record is **—**. Hover a cell to see source-period coverage. Employee pagination happens before cell aggregation; column choices, footer totals and distribution charts cover all matching employees, independent of the page. Rows count engagements so recycled codes/reappointments remain separate.
+
+Department and cost-centre filters use the latest published employee snapshot on or before each source period end. Future snapshots are not used. Missing assignment evidence is a selectable Not supplied category. This classifies the whole aggregate report at its end; it cannot allocate individual leave days across an intra-period transfer. Source balance history is available on demand below the matrix, without changing the normalized database or replacing source values.
+
+## Hours overview
+
+The Hours navigation item opens `/hours`. Period, employee search, department, cost centre, hours category and source layout filters apply to all records and KPI totals. Normal/overtime KPIs use their separate source categories; Sunday/PPH premium quantities are not added to normal worked time. Source quantities/format remain visible beside equivalent hours computed from stored minutes. Salaried normal hours remain unavailable if absent from the export.
+
+Historical assignment uses the latest published snapshot on/before WorkDate, or source-period end for aggregates. Aggregates must fit entirely inside the range; dated records use actual WorkDate. No prorating or clock-in/out attendance is inferred.
 
 ## Import leave balances
 
@@ -51,17 +64,11 @@ Matching uses an existing EmploymentId whose dates overlap the source period and
 
 The import reuses exact file/end-date batches. Published settings cannot silently change. Another file cannot replace or overlap an existing employee/type Period report, including retained deleted batches. This prevents Period Taken being counted twice. Remove/restore is audited and retains staging/source balances and reserved keys. Publication is atomic. Same-period corrections still need a reviewed correction workflow.
 
-## Capture and decide requests
+## Access and retired request workflow
 
-HRAdmin can capture from Leave Management or an employee's Leave tab. Search by code/name at a known employee snapshot date, then choose the exact engagement. Use the exact Sage leave definition code. A new code entered by HR is stored as supplied, with days as its unit; existing incompatible units are rejected.
+HRReader can read reports; HRAdmin can import/publish/remove/restore through existing protected workflows. Authorization is rechecked in data-loading handlers. Ordinary and anonymous users cannot access HR records.
 
-Enter each actual leave date with its day amount, such as 1 or 0.5. Dates are explicit because the application has no confirmed holiday/work-schedule calendar from which to infer deductible days. Allocations must be unique, within the engagement's actual dates, greater than zero and at most one day per date, with up to four decimal places. Up to 366 dated allocations are allowed. Cross-month requests retain their individual dates for monthly analytics.
-
-New requests are Pending. HRAdmin explicitly confirms approval, rejection or cancellation with an optional note. Pending may become Approved, Rejected or Cancelled; Approved may become Cancelled. Correct dates/type by cancelling and recapturing so prior evidence is retained. No request is physically deleted. There is no employee self-service or automatic Sage write-back in this release.
-
-Every capture/decision records actor, UTC timestamp and status in LeaveRequestEvent. A rowversion blocks stale decisions. A stable submission identifier makes retries idempotent, including partial-day requests; a changed retry cannot silently replace the saved request. Pending and approved allocations across all engagements of one PersonId cannot exceed one day per date. The database checks the same rules independently of the UI. Planned contract ends do not prematurely block leave.
-
-HRReader can view the module; ordinary/anonymous users cannot access HR records. Mutations are restricted to HRAdmin both at the route and inside the event handler. Existing roles are reused; no messaging or new approval roles are introduced.
+Leave-request capture, approval/status controls, request lists and application repository methods have been removed at the user's request. `/leave/new` no longer exists. Request-only dashboard KPIs and charts are removed. Previously stored LeaveRequest, LeaveRequestDay and LeaveRequestEvent records and their SQL definitions remain retained for audit/compatibility; no deployed records are deleted by this change and these procedures are not called by the application.
 
 ## Dashboard definitions and coverage
 
@@ -70,17 +77,14 @@ The report defaults to the July-start financial year and supports earlier/custom
 | Metric | Definition |
 | --- | --- |
 | Total/Active employees | Distinct PersonIds from the latest published snapshot within the selected month, up to the selected date; actual snapshot date displayed |
-| Currently on leave | Active people in that snapshot with an Approved request allocation on the selected date |
-| Pending requests | Current Pending request records for the selected leave type, across their leave dates |
 | Total leave days taken | Sum of Sage Days/Period Taken where the complete source period falls within the selected report range |
 | Average utilization | Latest available leave period within the range; per-person Taken divided by brought forward plus accrual, averaged across people with positive available days; selected leave types only |
-| Monthly leave requests | Capture month in South African time; all captured statuses, not a fabricated historic application date |
-| Monthly days taken | Two separate lines: Sage complete calendar-month Period Taken and approved request allocations on actual leave dates; never added together |
-| Monthly employee absences | Distinct people with Approved dated leave allocations; unrecorded absences cannot be inferred |
+| Monthly days taken | Sage Days/Period Taken for complete calendar-month source periods |
+| Employees with reported leave | Distinct PersonIds with positive Sage Taken in a complete source month; actual absence dates are not inferred |
 | Monthly working hours | Published normal categories CLOCK_NORMAL and SAL_NORMAL, converted from stored minutes to hours |
 | Monthly overtime | Published CLOCK_OT15/SAL_OT1 source quantities, without inferred multipliers |
 
-Sage balance snapshots cannot establish who is on leave on a particular day or how many requests are pending. Zero request records means zero captured requests, not proof that all historic requests were captured. Request activity reflects current approval/cancellation status, including corrections, rather than reconstructing how approval looked at an earlier date.
+Sage period totals cannot establish who is on leave today or actual daily absences. The dashboard therefore does not show request counts, pending approvals or currently-on-leave counts.
 
 Utilization is explicitly a **period availability measure**, not an annual entitlement-consumption policy. It uses only the latest source period, avoids summing repeated available balances across months, and displays that period's end date. Choose a leave type for a focused measure. Employees with zero/negative available days are excluded because the ratio is undefined.
 
@@ -100,8 +104,8 @@ bash scripts/setup-hr-database.sh --checks-only
 
 The checks-only script publishes to the separate disposable database and now runs LeaveDatabaseChecks as well as the employee/hours scenarios. It does not update the working database. Next, **build and publish DashboardDatabase to the existing working HrDashboardDb**, review its deployment script first, retain BlockOnPossibleDataLoss=True and DropObjectsNotInSource=False, then restart the app. Never delete/recreate the working database for this feature.
 
-For a database already running the previous hours release, this is an additive update: three leave-request/audit tables, nullable batch leave metadata, new leave/reporting procedures, plus employee read-procedure changes. Existing employee snapshots, people, engagements, hours and Identity are retained. No new standalone migration is needed over that release. An older database must first complete the earlier single-company/hours migration instructions in single-company-upgrade.md and hours-import.md.
+For a database already running the leave release, publish the new EmployeeAssignmentAt function, spLeave_Overview, spHours_Overview and spEmployee_WorkforceTrend procedures, plus the updated workforce and dashboard procedures. No table is removed. Existing people, engagements, snapshots, leave balances, hours, retired request records and Identity are retained. An older database must first follow single-company-upgrade.md and hours-import.md. Do not change the working connection to the checks database.
 
-Run `scripts/verify-hr-database.sql` in the actual app database to inspect deployment metadata. Check employee list filters, all three profile tabs, a July leave report with multiple types, a partial-day cross-month request, decision confirmation, stale decision/retry handling and import removal/restoration. Confirm both Dashboard series remain separate.
+Run `scripts/verify-hr-database.sql` in the actual app database to inspect deployment metadata. Check all three profile tabs, multi-type leave matrix cells and totals across pages, historical department/cost-centre filtering, organization Hours filters, workforce pie period selection/bar comparisons/trend gaps, and import removal/restoration. Confirm no request controls remain.
 
 C# parser/service/authorization/component tests run here against synthetic fixtures. SQL compilation and the prepared deployment plan can be checked offline. Live SQL behaviour checks require Windows LocalDB or an explicitly configured disposable SQL Server database; compilation alone does not verify runtime publication or concurrency.

@@ -93,7 +93,7 @@ else if (report is not null)
             Hint="Distinct people across all matching records"
             Icon="people" />
         <MetricCard Label="Active employees" Value="@Count(Current?.ActivePeople)" Hint="At the selected snapshot date" Icon="check" />
-        <MetricCard Label="On leave" Value="@Count(Current?.OnLeavePeople)" Hint="Approved leave on the selected date, within this filtered population" Icon="calendar" />
+        <MetricCard Label="Employment engagements" Value="@Count(Current?.Engagements)" Hint="Separate appointments in the filtered employee list" Icon="history" />
         <MetricCard Label="Inactive employees" Value="@Count(Current is null ? null : Current.People - Current.ActivePeople)" Hint="People without an Active engagement in this view" Icon="people" />
     </div>
     <section class="hr-panel">

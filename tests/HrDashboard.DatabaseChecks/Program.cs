@@ -107,6 +107,25 @@ var salary = await sql.ExecuteScalarAsync<int>("SELECT RemunerationDefinitionId 
 var filtered = await employees.GetWorkforceAsync(query with { StatusId = active, CompanyRuleId = permanent, DepartmentId = retail, CostCentreId = centre, RemunerationDefinitionId = salary, WorkPatternId = 1 });
 Check(filtered.Periods.Single(p => !p.IsComparison).People == 1 && filtered.Periods.Single(p => p.IsComparison).People == 0, "All filters combine identically in both periods; a known empty cohort is zero");
 Check((await employees.GetWorkforceAsync(query with { AsOfDate = new DateTime(2040, 1, 31) })).Periods.Single(p => !p.IsComparison).People is null, "A missing imported month is unavailable rather than carried forward");
+var workforceTrend = await employees.GetWorkforceTrendAsync(query, new DateTime(2026, 7, 1));
+Check(workforceTrend.Count == 2 && workforceTrend[0] is { People: 2, ActivePeople: 2 }
+    && workforceTrend[1] is { People: 2, ActivePeople: 1 },
+    "Monthly workforce trend uses the same frozen statuses and distinct people as period comparisons");
+Check(report.Breakdowns.Where(row => !row.IsComparison && row.Dimension == "CompanyRule").Sum(row => row.Engagements) == 3,
+    "Pie-chart category shares count engagements without treating them as distinct people");
+var filteredTrend = await employees.GetWorkforceTrendAsync(query with
+{
+    StatusId = active,
+    CompanyRuleId = permanent,
+    DepartmentId = retail,
+    CostCentreId = centre,
+    RemunerationDefinitionId = salary,
+    WorkPatternId = 1
+}, new DateTime(2026, 7, 1));
+Check(filteredTrend[0].People == 0 && filteredTrend[1].People == 1,
+    "Every workforce slicer applies to the monthly trend; a known empty cohort remains zero");
+Check((await employees.GetWorkforceTrendAsync(query with { AsOfDate = new DateTime(2040, 1, 31) }, new DateTime(2040, 1, 1)))
+    .Single() is { People: null, ActivePeople: null }, "A missing workforce month stays a gap in the line graph");
 var months = await employees.GetMonthlyCountsAsync(august, FinancialYear.Start(august));
 Check(months[0].ActivePeople >= 2 && months[1].ActivePeople >= 1, "Home monthly summaries include New as Active through the canonical snapshots");
 var originalDob = await sql.ExecuteScalarAsync<DateTime>("SELECT DateOfBirth FROM hr.Person WHERE NationalId=@id", new { id = Id("P1") });

@@ -21,12 +21,16 @@ namespace HrDashboard.Tests;
 public sealed class HrAccessTests
 {
     [Theory]
+    [InlineData("/hours", null, HttpStatusCode.Unauthorized)]
+    [InlineData("/hours", "OrdinaryUser", HttpStatusCode.Forbidden)]
+    [InlineData("/hours", "HRReader", HttpStatusCode.OK)]
+    [InlineData("/hours", "HRAdmin", HttpStatusCode.OK)]
     [InlineData("/leave", null, HttpStatusCode.Unauthorized)]
     [InlineData("/leave", "OrdinaryUser", HttpStatusCode.Forbidden)]
     [InlineData("/leave", "HRReader", HttpStatusCode.OK)]
     [InlineData("/leave", "HRAdmin", HttpStatusCode.OK)]
-    [InlineData("/leave/new", "HRReader", HttpStatusCode.Forbidden)]
-    [InlineData("/leave/new", "HRAdmin", HttpStatusCode.OK)]
+    [InlineData("/leave/new", "HRReader", HttpStatusCode.NotFound)]
+    [InlineData("/leave/new", "HRAdmin", HttpStatusCode.NotFound)]
     [InlineData("/imports/leave", "HRReader", HttpStatusCode.Forbidden)]
     [InlineData("/imports/leave", "HRAdmin", HttpStatusCode.OK)]
     [InlineData("/imports/leave/81", "HRReader", HttpStatusCode.Forbidden)]
@@ -73,8 +77,8 @@ public sealed class HrAccessTests
             {
                 "/imports/employees" or "/imports" => "Import centre",
                 "/employees/1" => "Employee engagement not found.",
+                "/hours" => "All employee hours",
                 "/leave" => "Leave Management",
-                "/leave/new" => "Capture leave request",
                 "/imports/leave" => "Import leave",
                 "/imports/leave/81" => "Employee links and quantities",
                 "/imports/hours" => "Import hours",
@@ -231,7 +235,34 @@ public sealed class HrAccessTests
             Name = "SAL - Salaried"
         }
             };
-            return Task.FromResult(new EmployeeWorkforceReport(HasMonthlySnapshots ? [Employee] : [], new EmployeeWorkforcePeriod[] { new() { RequestedDate = query.AsOfDate, LastSnapshotDate = HasMonthlySnapshots ? query.AsOfDate : null, FirstSnapshotDate = HasMonthlySnapshots ? query.AsOfDate : null, People = HasMonthlySnapshots ? 87 : null, ActivePeople = HasMonthlySnapshots ? 80 : null, OnLeavePeople = HasMonthlySnapshots ? 2 : null, Engagements = HasMonthlySnapshots ? 90 : null }, new() { IsComparison = true, RequestedDate = query.CompareDate, LastSnapshotDate = HasMonthlySnapshots ? query.CompareDate : null, People = HasMonthlySnapshots ? 77 : null, ActivePeople = HasMonthlySnapshots ? 70 : null, Engagements = HasMonthlySnapshots ? 79 : null } }, HasMonthlySnapshots ? [new() { Dimension = "CompanyRule", ValueId = 3, Name = "MP - Monthly Permanent", People = 80 }, new() { Dimension = "CompanyRule", ValueId = 3, Name = "MP - Monthly Permanent", People = 70, IsComparison = true }] : [], options));
+            var breakdowns = new List<EmployeeWorkforceBreakdown>();
+            if (HasMonthlySnapshots)
+            {
+                foreach (var option in options.Where(option => option.Dimension != "Status"))
+                {
+                    breakdowns.Add(new() { Dimension = option.Dimension, ValueId = option.Id, Name = option.Name, People = 87, Engagements = 90 });
+                    breakdowns.Add(new() { Dimension = option.Dimension, ValueId = option.Id, Name = option.Name, People = 77, Engagements = 79, IsComparison = true });
+                }
+            }
+
+            return Task.FromResult(new EmployeeWorkforceReport(HasMonthlySnapshots ? [Employee] : [],
+            [
+                new() { RequestedDate = query.AsOfDate, LastSnapshotDate = HasMonthlySnapshots ? query.AsOfDate : null, FirstSnapshotDate = HasMonthlySnapshots ? query.AsOfDate : null, People = HasMonthlySnapshots ? 87 : null, ActivePeople = HasMonthlySnapshots ? 80 : null, Engagements = HasMonthlySnapshots ? 90 : null },
+                new() { IsComparison = true, RequestedDate = query.CompareDate, LastSnapshotDate = HasMonthlySnapshots ? query.CompareDate : null, People = HasMonthlySnapshots ? 77 : null, ActivePeople = HasMonthlySnapshots ? 70 : null, Engagements = HasMonthlySnapshots ? 79 : null }
+            ], breakdowns, options));
+        }
+        public EmployeeWorkforceQuery? LastTrendQuery { get; private set; }
+        public DateTime? LastTrendFrom { get; private set; }
+        public Task<IReadOnlyList<EmployeeWorkforceTrendPoint>> GetWorkforceTrendAsync(EmployeeWorkforceQuery query, DateTime fromDate, CancellationToken cancellationToken = default)
+        {
+            LastTrendQuery = query;
+            LastTrendFrom = fromDate;
+            var months = new List<EmployeeWorkforceTrendPoint>();
+            for (var month = new DateTime(fromDate.Year, fromDate.Month, 1); month <= query.AsOfDate; month = month.AddMonths(1))
+            {
+                months.Add(new() { Month = month, People = HasMonthlySnapshots ? 87 : null, ActivePeople = HasMonthlySnapshots ? 80 : null });
+            }
+            return Task.FromResult<IReadOnlyList<EmployeeWorkforceTrendPoint>>(months);
         }
         public Task<IReadOnlyList<EmployeeMonthlyCount>> GetMonthlyCountsAsync(DateTime month, DateTime? historyFromDate = null, CancellationToken cancellationToken = default)
         {

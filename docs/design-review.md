@@ -27,7 +27,7 @@ output is available. It is not evidence that selecting a file is publishing data
 | Promotions/transfers/history | Aligned with confirmed scope | Field changes are detected, promotions are not inferred; dated transfers require comparable prior source values |
 | HR owns passport validation | Aligned | No issuing-country/format rule; source text retained, country optional, ambiguous bindings protected |
 | Active with planned termination | Aligned | PlannedEndDate is separate; source Active status remains authoritative |
-| Separate hours/leave data | Hours and Days/Period leave ingestion implemented; HR request capture and Dashboard analytics added | Separate staging/facts/periods, date-aware hours links and employee-profile view |
+| Separate hours/leave data | Hours and Days/Period leave ingestion implemented; days-taken matrix and Dashboard analytics added | Separate staging/facts/periods, date-aware hours links and employee-profile view |
 | Roles and import removal | Aligned with implemented policies | HRAdmin mutations, HRReader reads, confirmed-movement guards; deletion is reversible exclusion from reports |
 
 The model contains 22 tables and 37 model SQL sources. Original SSDT entries list

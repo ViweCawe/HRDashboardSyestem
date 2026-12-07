@@ -20,7 +20,7 @@ it does not migrate the working database or change its connection.
 - Exact file/date reimports reuse the original batch; republishing it is a no-op.
 - HRReader/HRAdmin access policies. Registration alone grants no HR access.
 
-Hours and leave CSV imports link to employee engagements with staged review and explicit publication. HR confirmed leave Days/Period Taken. Leave Management captures dated requests, audited approval/cancellation and balance history. Dashboard owns workforce/leave analytics; Employees contains the directory and employee KPIs, with Details/Leave/Hours tabs on individual records. See [leave-management.md](docs/leave-management.md) for workflows, metric definitions and the required database publication. Direct Excel parsing, Sage write-back and remaining profile/ER modules are later work.
+Hours and leave CSV imports link to employee engagements with staged review and explicit publication. HR confirmed leave Days/Period Taken. Leave Management shows a days-taken matrix with period/department/cost-centre filters and optional source balance history. Hours has an organization-wide report. Leave requests have been removed from the application. Dashboard owns workforce/leave analytics, with filtered workforce pie, line and grouped bar charts; Employees contains the directory and employee KPIs, with Details/Leave/Hours tabs on individual records. See [leave-management.md](docs/leave-management.md) for workflows, metric definitions and the required database publication. Direct Excel parsing, Sage write-back and remaining profile/ER modules are later work.
 
 ## Test the Blazor import pages
 

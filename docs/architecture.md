@@ -35,7 +35,7 @@ Implement small end-to-end slices. Keep changes on feature branches and inspect 
 2. Same-date corrections still require a reviewed workflow. Explicit historical imports now link existing engagements without changing current person/engagement details; confirmed movement predecessor changes remain blocked for HR review.
 3. Confirm permanent/contract/learnership mappings and add maintained reference mappings rather than guessing from company-rule text.
 4. Hours import supports explicit layout/format/period selection; confirm work/pay basis and cost-centre allocation before adding derived hours metrics.
-5. Leave Days/Period import, request capture and dashboard analytics are implemented; run the expanded SQL checks and validate source coverage with HR.
+5. Leave Days/Period import, days-taken reporting and dashboard analytics are implemented; run the expanded SQL checks and validate source coverage with HR.
 6. Workforce filters, comparisons and category charts are implemented; validate the actual source labels and complete employee populations with HR. See workforce-reporting.md.
 7. Add the remaining profile/ER modules separately.
 
@@ -155,13 +155,8 @@ review/recheck/remove/restore UI and a paged component on employee profiles. See
 
 ## Leave management and page separation
 
-DashboardContent owns organization metrics and responsive monthly line charts through
-IDashboardRepository. WorkforceAnalytics retains the earlier comparisons and filters.
-Employees contains only the filtered directory and employee KPIs; individual records
-have Details/Leave/Hours tabs. EmployeeLeave and LeaveRequests are shared by individual
-profiles and Leave Management. LeaveRepository uses named SQL procedures, with no HR EF
-context or parallel API layer. LeaveCsvReader/LeaveImportService preserve staged source
-evidence; LeaveBalance remains the source balance table. LeaveRequest/LeaveRequestDay/
-LeaveRequestEvent hold independently captured requests, explicit dated day allocations,
-status and audit evidence. Submission IDs and rowversion guard retries/stale writes.
-See leave-management.md for source authority, metric definitions and deployment.
+DashboardContent owns organization metrics and monthly line charts through IDashboardRepository. WorkforceAnalytics uses EmployeeWorkforceAt for dated comparisons and a separately filtered monthly trend. Reusable SVG components render workforce pies (employee type/schedule), grouped bars (department/cost centre/remuneration) and a distinct-person line graph. Engagement counts keep pie slices exclusive even when a person has multiple appointments.
+
+Employees contains only the filtered directory and employee KPIs; records have Details/Leave/Hours tabs. EmployeeLeave shares the days-taken matrix with Leave Management and exposes source balance history on demand. `/hours` adds organization-wide source facts and filters. EmployeeAssignmentAt classifies leave/hours using published assignment evidence on/before the fact date.
+
+LeaveRepository and HoursRepository use named SQL procedures, with no HR EF context or parallel API. LeaveCsvReader/LeaveImportService preserve staged evidence; LeaveBalance remains normalized. Request capture/status UI and repository methods are retired; existing SQL request/audit definitions and records remain preserved. See leave-management.md and workforce-reporting.md for definitions, limits and database publication.

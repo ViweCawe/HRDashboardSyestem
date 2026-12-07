@@ -1,0 +1,240 @@
+@page "/hours"
+@attribute [Authorize(Policy = HrPolicies.Read)]
+@rendermode InteractiveServer
+@using ClassLibrary.HoursAndLeave.Data
+@using ClassLibrary.HoursAndLeave.Models
+@inject IHoursRepository Hours
+@inject AuthenticationStateProvider Authentication
+@inject IAuthorizationService Authorization
+@inject HrErrorReporter Errors
+
+<PageTitle>Hours · HR Dashboard</PageTitle>
+<PageHeader Title="Hours" Eyebrow="WORKFORCE HOURS" Description="View published hours across employees, periods and source categories.">
+    <Actions>
+        <AuthorizeView Policy="@HrPolicies.Import">
+            <a class="btn btn-primary" href="imports/hours">Import hours</a>
+        </AuthorizeView>
+    </Actions>
+</PageHeader>
+<MessageBanner Message="@error" Tone="error" />
+<section class="hr-panel">
+    <div class="hr-panel-body hr-form-grid">
+        <div class="hr-field">
+            <label for="hours-overview-from">Period from</label>
+            <InputDate id="hours-overview-from" class="form-control" @bind-Value="from" disabled="@busy" />
+        </div>
+        <div class="hr-field">
+            <label for="hours-overview-to">Period up to</label>
+            <InputDate id="hours-overview-to" class="form-control" @bind-Value="to" disabled="@busy" />
+        </div>
+        <div class="hr-field">
+            <label for="hours-overview-search">Employee name or code</label>
+            <input id="hours-overview-search" class="form-control" @bind="search" maxlength="200" disabled="@busy" />
+        </div>
+        <div class="hr-field">
+            <label for="hours-overview-department">Department</label>
+            <select id="hours-overview-department" class="form-select" @bind="departmentId" disabled="@busy">
+                <option value="">All departments</option>
+                @foreach (var option in Options("Department"))
+                {
+                    <option value="@option.Id">@option.Name</option>
+                }
+            </select>
+        </div>
+        <div class="hr-field">
+            <label for="hours-overview-cost-centre">Cost centre</label>
+            <select id="hours-overview-cost-centre" class="form-select" @bind="costCentreId" disabled="@busy">
+                <option value="">All cost centres</option>
+                @foreach (var option in Options("CostCentre"))
+                {
+                    <option value="@option.Id">@option.Name</option>
+                }
+            </select>
+        </div>
+        <div class="hr-field">
+            <label for="hours-overview-category">Hours category</label>
+            <select id="hours-overview-category" class="form-select" @bind="categoryId" disabled="@busy">
+                <option value="">All categories</option>
+                @foreach (var option in Options("HoursCategory"))
+                {
+                    <option value="@option.Id">@option.Name</option>
+                }
+            </select>
+        </div>
+        <div class="hr-field">
+            <label for="hours-overview-layout">Source layout</label>
+            <select id="hours-overview-layout" class="form-select" @bind="layout" disabled="@busy">
+                <option value="">All layouts</option>
+                @foreach (var choice in Layouts)
+                {
+                    <option value="@choice">@HoursImportContract.LayoutLabel(choice)</option>
+                }
+            </select>
+        </div>
+        <div class="hr-action-group hr-filter-actions">
+            <button id="apply-hours-overview" class="btn btn-primary" @onclick="ApplyAsync" disabled="@busy">Apply filters</button>
+            <button class="btn btn-link" @onclick="ClearAsync" disabled="@busy">Clear filters</button>
+        </div>
+    </div>
+</section>
+@if (busy)
+{
+    <p role="status">Loading organization hours…</p>
+}
+else if (report is not null)
+{
+    <div class="hr-metrics">
+        <MetricCard Label="Employees with hours" Value="@report.Summary.Employees.ToString("N0")" Hint="Distinct people across the filtered records" Icon="people" />
+        <MetricCard Label="Reported normal hours" Value="@Amount(report.Summary.NormalHours)" Hint="Normal-hour source categories only" Icon="clock" />
+        <MetricCard Label="Reported overtime hours" Value="@Amount(report.Summary.OvertimeHours)" Hint="OT1 / Over Time_15, without inferred multipliers" Icon="clock" />
+        <MetricCard Label="Source records" Value="@report.Summary.Records.ToString("N0")" Hint="Employee/category records across all matching pages" Icon="file" />
+    </div>
+    <section class="hr-panel" id="organization-hours">
+        <div class="hr-panel-header">
+            <div>
+                <h2>All employee hours</h2>
+                <p>Totals use all matching records. Premium categories remain separate from normal working time.</p>
+            </div>
+        </div>
+        @if (report.Rows.Count == 0)
+        {
+            <EmptyState Title="No published hours match this view" Description="Adjust the dates or filters, or publish an hours import. Monthly totals must fit completely inside the range." />
+        }
+        else
+        {
+            <div class="hr-table-wrap">
+                <table class="hr-table">
+                    <thead>
+                        <tr>
+                            <th>Employee</th>
+                            <th>Period / work date</th>
+                            <th>Department</th>
+                            <th>Cost centre</th>
+                            <th>Layout</th>
+                            <th>Category</th>
+                            <th>Source quantity</th>
+                            <th>Format</th>
+                            <th>Equivalent hours</th>
+                            <th>Source file</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in report.Rows)
+                        {
+                            <tr>
+                                <td>
+                                    <a href="@($"employees/{row.EmploymentId}?tab=hours")">@row.DisplayName</a>
+                                    <small>@row.EmployeeCode</small>
+                                </td>
+                                <td>
+                                    @row.PeriodStart.ToString("dd MMM yyyy") – @row.PeriodEnd.ToString("dd MMM yyyy")
+                                    <small>@(row.WorkDate?.ToString("dd MMM yyyy") ?? "Period total")</small>
+                                </td>
+                                <td title="@AssignmentDate(row)">@(row.DepartmentName ?? "Not supplied")</td>
+                                <td title="@AssignmentDate(row)">@(row.CostCentreName ?? "Not supplied")</td>
+                                <td>@HoursImportContract.LayoutLabel(row.HoursLayout)</td>
+                                <td>@row.CategoryName</td>
+                                <td>@(row.SourceQuantity?.ToString("0.####") ?? "Legacy / not retained")</td>
+                                <td>@Format(row.HoursFormat)</td>
+                                <td>@row.EquivalentHours.ToString("0.####")</td>
+                                <td>@row.FileName</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        <div class="hr-table-footer">
+            <span>Page @(offset / PageSize + 1) · @report.Summary.Records matching records</span>
+            <div class="hr-pagination">
+                <button class="btn btn-outline-secondary" disabled="@(busy || offset == 0)" @onclick="() => PageAsync(-PageSize)">Previous</button>
+                <button class="btn btn-outline-secondary" disabled="@(busy || offset + PageSize >= report.Summary.Records)" @onclick="() => PageAsync(PageSize)">Next</button>
+            </div>
+        </div>
+        <div class="hr-panel-body">
+            <p class="hr-muted hr-small">
+                Equivalent hours convert the stored minutes; they do not apply payroll rates.
+                Missing normal-hour fields remain unavailable, including salaried files without Norm.
+                Monthly aggregates are never prorated into partial ranges. Dated records use their Work Date.
+                Department/cost centre uses the latest published employee snapshot on or before that work date or period end.
+                Deleted imports are excluded.
+            </p>
+        </div>
+    </section>
+}
+
+@code
+{
+    private const int PageSize = 50;
+    private static readonly string[] Layouts = [HoursImportContract.Salaried, HoursImportContract.SalariedShift, HoursImportContract.Contract, HoursImportContract.Clocking];
+    private DateTime from = FinancialYear.Start(DateTime.Today), to = DateTime.Today;
+    private string? search, error, layout;
+    private int? departmentId, costCentreId, categoryId;
+    private int offset;
+    private bool busy;
+    private HoursOverviewReport? report;
+    private IReadOnlyList<EmployeeFilterOption> options = [];
+    protected override Task OnInitializedAsync() => LoadAsync();
+    private IEnumerable<EmployeeFilterOption> Options(string dimension) => options.Where(option => option.Dimension == dimension);
+    private static string Amount(decimal? value) => value?.ToString("0.####") ?? "Unavailable";
+    private static string Format(string? value) => value switch
+    {
+        HoursImportContract.HoursMinutes => "H.MM",
+        HoursImportContract.DecimalHours => "Decimal hours",
+        _ => "Legacy / unknown"
+    };
+    private static string AssignmentDate(HoursOverviewRow row) => row.AssignmentSnapshotDate is DateTime date
+        ? $"Employee classification snapshot: {date:dd MMM yyyy}" : "No earlier employee classification snapshot";
+    private Task ApplyAsync()
+    {
+        offset = 0;
+        return LoadAsync();
+    }
+    private Task ClearAsync()
+    {
+        search = layout = null;
+        departmentId = costCentreId = categoryId = null;
+        return ApplyAsync();
+    }
+    private Task PageAsync(int change)
+    {
+        offset = Math.Max(0, offset + change);
+        return LoadAsync();
+    }
+    private async Task LoadAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+        busy = true;
+        error = null;
+        report = null;
+        try
+        {
+            var user = (await Authentication.GetAuthenticationStateAsync()).User;
+            if (!(await Authorization.AuthorizeAsync(user, HrPolicies.Read)).Succeeded)
+            {
+                options = [];
+                throw new InvalidDataException("HR access is required to view hours records.");
+            }
+            var query = new HoursOverviewQuery(from, to, search, departmentId, costCentreId, categoryId,
+                string.IsNullOrWhiteSpace(layout) ? null : layout, offset, PageSize);
+            query.Validate();
+            report = await Hours.GetOverviewAsync(query);
+            options = report.Options;
+        }
+        catch (InvalidDataException exception)
+        {
+            error = exception.Message;
+        }
+        catch (Exception exception) when (exception is System.Data.Common.DbException or InvalidOperationException)
+        {
+            error = Errors.Report(exception, "Load organization hours");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

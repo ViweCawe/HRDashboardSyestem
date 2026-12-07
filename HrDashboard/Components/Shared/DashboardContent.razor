@@ -42,28 +42,21 @@ else if (report is not null)
     <div class="hr-metrics">
         <MetricCard Label="Total employees" Value="@Count(report.Summary.TotalEmployees)" Hint="Distinct people at the selected employee snapshot" Icon="people" />
         <MetricCard Label="Active employees" Value="@Count(report.Summary.ActiveEmployees)" Hint="Active in the published snapshot" Icon="check" />
-        <MetricCard Label="Employees currently on leave" Value="@Count(report.Summary.OnLeave)" Hint="Approved dated requests on the selected report date" Icon="calendar" />
-        <MetricCard Label="Pending leave requests" Value="@report.Summary.PendingRequests.ToString("N0")" Hint="Current pending requests for the selected leave type" Icon="clock" />
         <MetricCard Label="Total leave days taken" Value="@Amount(report.Summary.LeaveDaysTaken)" Hint="Sage Period Taken within the complete selected source periods" Icon="calendar" />
         <MetricCard Label="Average leave utilization" Value="@(report.Summary.AverageUtilization is decimal utilization ? utilization.ToString("0.#") + "%" : "Unavailable")" Hint="Latest leave period: Taken ÷ (brought forward + accrued), averaged per person" Icon="overview" />
     </div>
     <p class="hr-muted hr-small">
         Employee snapshot: @(report.Summary.SnapshotDate?.ToString("dd MMM yyyy") ?? "No snapshot imported for this month").
         Utilization period end: @(report.Summary.LeaveSnapshotDate?.ToString("dd MMM yyyy") ?? "No published leave balances").
-        People totals require a complete employee export. Request counts reflect records captured in this system and their current approval status.
+        People totals require a complete employee export. Leave figures come from published Sage reports; period totals do not establish who is on leave today.
     </p>
     <div class="hr-two-col">
-        <MonthlyLineChart Title="Monthly workforce" Unit="people" Series="@Series("Active employees", row => row.ActiveEmployees)" Description="Missing employee snapshots remain gaps in the trend." />
-        <MonthlyLineChart Title="Monthly leave requests" Unit="requests" Series="@Series("Captured requests", row => row.LeaveRequests)" Description="Requests grouped by their capture month, including all statuses." />
-        <MonthlyLineChart Title="Monthly leave days taken" Unit="days" Series="@LeaveSeries" Description="Sage period totals and approved dated requests are separate series; they are never added together." />
-        <MonthlyLineChart Title="Monthly employee absences" Unit="people" Series="@Series("Employees with approved leave", row => row.EmployeesAbsent)" Description="Distinct people with approved leave dates. This does not establish unrecorded clocking absences." />
+        <MonthlyLineChart Title="Monthly leave days taken" Unit="days" Series="@LeaveSeries" Description="Published Sage days taken for complete calendar-month source periods." />
+        <MonthlyLineChart Title="Employees with reported leave" Unit="people" Series="@Series("Employees with Sage days taken", row => row.EmployeesWithLeave)" Description="Distinct people with positive Taken in a complete source month; actual leave dates are not inferred." />
         <MonthlyLineChart Title="Monthly working hours" Unit="hours" Series="@Series("Reported normal hours", row => row.WorkingHours)" Description="Normal-hour fields only. Salaried files do not supply normal hours. Cross-month aggregate periods are not prorated." />
         <MonthlyLineChart Title="Monthly overtime hours" Unit="hours" Series="@Series("Reported overtime", row => row.OvertimeHours)" Description="OT1 / Over Time_15 quantities, without inferred payroll multipliers. Sunday and public-holiday premiums remain separate." />
     </div>
-    <details class="hr-panel hr-panel-body">
-        <summary>Workforce filters and period comparisons</summary>
-        <WorkforceAnalytics />
-    </details>
+    <WorkforceAnalytics ReportingDate="@asOf" />
 }
 
 @code
@@ -77,7 +70,8 @@ else if (report is not null)
     private static string Count(int? value) => value?.ToString("N0") ?? "Unavailable";
     private static string Amount(decimal? value) => value?.ToString("N2") ?? "Unavailable";
     private IReadOnlyList<MonthlyChartSeries> Series(string name, Func<DashboardMonth, decimal?> value) => [new(name, report!.Months.Select(row => new MonthlyChartPoint(row.Month, value(row))).ToArray())];
-    private IReadOnlyList<MonthlyChartSeries> LeaveSeries => [new("Sage reported days taken", report!.Months.Select(row => new MonthlyChartPoint(row.Month, row.SageLeaveDaysTaken)).ToArray()), new("Approved requests (recorded dates)", report.Months.Select(row => new MonthlyChartPoint(row.Month, row.LeaveDaysTaken)).ToArray())];
+    private IReadOnlyList<MonthlyChartSeries> LeaveSeries =>
+        [new("Sage reported days taken", report!.Months.Select(row => new MonthlyChartPoint(row.Month, row.SageLeaveDaysTaken)).ToArray())];
 
     private async Task LoadAsync()
     {

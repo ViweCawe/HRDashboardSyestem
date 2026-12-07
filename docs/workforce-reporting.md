@@ -1,11 +1,13 @@
 # Workforce reporting and import deletion
 
-## Employee page
+## Dashboard and employee pages
 
-`/employees` now combines the employee list, workforce totals and comparisons.
-Use Snapshot date up to and Compare with date, or the previous-month / last-December
-presets. Apply dates/search with Apply filters; dropdowns apply immediately and
-reset pagination. Clear filters retains the selected comparison dates.
+`/employees` contains the directory and employee KPIs. Dashboard owns the visible workforce comparisons and analytics. Use Snapshot date up to and Compare with date, or the previous-month / last-December presets. Apply dates/search with Apply filters; dropdowns apply immediately. Clear filters retains comparison dates.
+
+- Pie charts show employee types and work schedules; the period selector switches between selected/comparison snapshots.
+- A line graph shows monthly distinct total and active people from July to the selected date. All workforce filters also apply to this trend through spEmployee_WorkforceTrend.
+- Grouped bar charts compare departments, cost centres and remuneration definitions. Tooltips and expandable data tables expose exact values.
+- Snapshot coverage remains available in an expandable evidence table. Missing periods are unavailable, not zero. Visuals reuse the application panels, typography and palette.
 
 Filters cover employee status, employee type (Company Rule), cost centre,
 department, work schedule and the original Remuneration Definition Header.
@@ -46,20 +48,13 @@ Matching/active headcounts count distinct PersonIds; engagement counts/list rows
 keep separate appointments. Future engagements do not count as employees at a date.
 The active count follows the frozen source status, not planned contract end dates
 or today's mutable employee status. Totals and breakdowns query the entire selected
-population, independently of the 50-row page. One person can contribute to more
-than one category when holding multiple engagements; category sums need not equal
-the distinct total.
+population, independently of the 50-row page. Pie/bar category charts use engagement counts so each engagement contributes to one slice/bar per dimension. Their totals may exceed distinct-person headcount when one person has multiple engagements. Both source counts remain available in the SQL read model.
 
 A known snapshot with no matching people shows zero. A month without a
-snapshot shows Unavailable. Missing source categories remain Not supplied. The
-comparison tables/bars cover employee types, schedules, remuneration, departments
-and cost centres, with exact values for each period and absolute differences.
+snapshot shows Unavailable. Missing source categories remain Not supplied. The pie/bar visuals cover employee types, schedules, remuneration, departments and cost centres. Selected/comparison counts are shown separately; active headcount change remains a KPI.
 These are snapshot comparisons, not movement/event counts between dates.
 
-The home monthly comparison uses the same monthly source selection and the chosen
-month's July-start financial year. At the July boundary, June is outside that
-default window and is unavailable there; select earlier dates explicitly in the
-workforce report for a cross-year comparison.
+The monthly trend uses the selected date's July-start financial year; older years remain selectable. The two-date comparison may cross financial years without deleting or rejecting older history.
 
 New source status is Active in all operational snapshots and headcounts. Original
 New text remains in raw imports. Source planned ends do not automatically terminate

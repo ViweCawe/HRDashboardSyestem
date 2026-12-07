@@ -95,7 +95,7 @@ records/import status, with no fabricated workforce metrics.
   with their original row numbers. National IDs and passports stay out of the preview.
 
 Hours now has its own CSV import and employee-profile view; see hours-import.md.
-Leave has its own balance import, HR request capture and reporting module (leave-management.md). These pipelines do not parse Excel directly or automatically
+Leave has its own balance import and days-taken reporting module (leave-management.md). These pipelines do not parse Excel directly or automatically
 classifies promotions.
 
 ## If an import fails

@@ -77,6 +77,10 @@
     <None Include="Migrations\001_SingleCompany.sql" />
     <None Include="Migrations\002_HoursPrecision.sql" />
     <Build Include="Schemas\hr.sql" />
+    <Build Include="StoredProcedures\Employees\spEmployee_WorkforceTrend.sql" />
+    <Build Include="StoredProcedures\Hours\spHours_Overview.sql" />
+    <Build Include="StoredProcedures\Leave\spLeave_Overview.sql" />
+    <Build Include="Functions\EmployeeAssignmentAt.sql" />
     <Build Include="StoredProcedures\Reporting\spDashboard_Overview.sql" />
     <Build Include="StoredProcedures\Leave\spLeave_Types.sql" />
     <Build Include="StoredProcedures\Leave\spLeave_Requests.sql" />

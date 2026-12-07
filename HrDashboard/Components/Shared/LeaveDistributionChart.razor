@@ -1,0 +1,8 @@
+<CategoryDistributionChart Title="@Title" Description="Days taken across all matching employees." Unit="days taken" Values="@Categories" />
+
+@code
+{
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public IReadOnlyList<LeaveDistributionValue> Values { get; set; } = [];
+    private IReadOnlyList<CategoryDistributionValue> Categories => Values.Select(value => new CategoryDistributionValue(value.Name, value.Days)).ToArray();
+}

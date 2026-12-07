@@ -17,6 +17,11 @@ internal static class LeaveDatabaseChecks
         var tag = "LV" + Guid.NewGuid().ToString("N")[..8];
         var code = tag + "EMP";
         var oldCode = tag + "OLD";
+        var otherCode = tag + "OTHER";
+        var oldDepartment = tag + "D1";
+        var newDepartment = tag + "D2";
+        var oldCostCentre = tag + "C1";
+        var newCostCentre = tag + "C2";
         var type = tag + "ANN";
         var employees = new EmployeeImportRepository(factory);
         var reader = new LeaveCsvReader();
@@ -25,7 +30,9 @@ internal static class LeaveDatabaseChecks
         var reports = new DashboardRepository(factory);
         await using var sql = await factory.OpenAsync();
         const string employeeHeader = "Employee Code,First Name,Last Name,Date Engaged,Employee Status,ID Number,Termination Date";
-        var employeeCsv = employeeHeader + $"\n{code},Synthetic,Leave,2026/01/01,Active,LEAVE-{tag},2026/06/30" + $"\n{oldCode},Synthetic,Leave,2020/01/01,Terminated,LEAVE-{tag},2025/12/31";
+        var assignmentHeader = employeeHeader + ",DEPARTMENT - Department,COST_CENTRE - Cost Centre";
+        var employeeCsv = assignmentHeader + $"\n{code},Synthetic,Leave,2026/01/01,Active,LEAVE-{tag},2026/06/30,{oldDepartment} - Historical department,{oldCostCentre} - Historical cost centre" + $"\n{oldCode},Synthetic,Leave,2020/01/01,Terminated,LEAVE-{tag},2025/12/31,{oldDepartment} - Historical department,{oldCostCentre} - Historical cost centre"
+            + $"\n{otherCode},Synthetic,Other,2026/01/01,Active,LEAVE-{tag}-OTHER,,{oldDepartment} - Historical department,{oldCostCentre} - Historical cost centre";
         var baseline = await employees.StageAsync("synthetic-leave-employees.csv", Hash(employeeCsv), new(2026, 7, 31), "leave-checks", new EmployeeCsvReader().Read(employeeCsv, new(2026, 7, 31)));
         await employees.PublishAsync(baseline.ImportBatchId);
         var employmentId = await sql.ExecuteScalarAsync<long>("SELECT EmploymentId FROM hr.Employment WHERE EmployeeCode=@code", new { code });
@@ -40,6 +47,9 @@ internal static class LeaveDatabaseChecks
         var balances = await leave.GetBalancesAsync(options.PeriodEnd, employmentId);
         Check(balances.Single() is { Taken: 2, BalanceCarriedForward: 9.25m, UnitCode: "Days", TakenBasis: "Period" }, "Leave snapshots retain source precision and the HR-confirmed Days/Period interpretation");
         Check((await leave.GetBalancesAsync(options.PeriodEnd, oldEmploymentId)).Count == 0, "A reappointed person's previous engagement does not inherit the new engagement's leave balance");
+        var otherCsv = header + $"\n{otherCode},{tag}OTHER,15,10,0,3,7";
+        var otherBatch = await Stage(otherCsv);
+        await imports.PublishAsync(otherBatch.ImportBatchId);
         var same = await Stage(csv);
         await imports.PublishAsync(same.ImportBatchId);
         Check(same.ImportBatchId == batch.ImportBatchId && await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.LeaveBalance WHERE SourceBatchId=@id", new { id = batch.ImportBatchId }) == 1, "Exact leave reimport and republication do not duplicate source balances");
@@ -67,6 +77,33 @@ internal static class LeaveDatabaseChecks
             is { Taken: 0.5m, AccruedThisPeriod: 1.25m, BalanceCarriedForward: 10.25m },
             "Decimal-comma source days publish with exact decimal values through the existing SQL contract");
 
+        var movedCsv = assignmentHeader + $"\n{code},Synthetic,Leave,2026/01/01,Active,LEAVE-{tag},,{newDepartment} - Current department,{newCostCentre} - Current cost centre";
+        var movedBatch = await employees.StageAsync("synthetic-moved-employee.csv", Hash(movedCsv), new(2026, 9, 30),
+            "leave-checks", new EmployeeCsvReader().Read(movedCsv, new(2026, 9, 30)));
+        await employees.PublishAsync(movedBatch.ImportBatchId);
+        var oldDepartmentId = await sql.ExecuteScalarAsync<int>("SELECT DepartmentId FROM hr.Department WHERE Code=@oldDepartment", new { oldDepartment });
+        var newDepartmentId = await sql.ExecuteScalarAsync<int>("SELECT DepartmentId FROM hr.Department WHERE Code=@newDepartment", new { newDepartment });
+        var oldCostCentreId = await sql.ExecuteScalarAsync<int>("SELECT CostCentreId FROM hr.CostCentre WHERE Code=@oldCostCentre", new { oldCostCentre });
+        var overview = await leave.GetOverviewAsync(new(options.PeriodStart, options.PeriodEnd, Search: tag, PageSize: 1));
+        Check(overview.Employees.Count == 1 && overview.Summary.Employees == 2 && overview.Summary.DaysTaken == 5,
+            "Leave overview pages employee engagements while retaining full-population days-taken totals");
+        var nextPage = await leave.GetOverviewAsync(new(options.PeriodStart, options.PeriodEnd, Search: tag, Offset: 1, PageSize: 1));
+        Check(nextPage.Employees.Count == 1 && nextPage.Employees[0].EmploymentId != overview.Employees[0].EmploymentId
+            && nextPage.Columns.Select(column => column.Code).SequenceEqual(overview.Columns.Select(column => column.Code)),
+            "Leave matrix columns remain stable across employee pages");
+        var historic = await leave.GetOverviewAsync(new(options.PeriodStart, options.PeriodEnd, Search: code,
+            DepartmentId: oldDepartmentId, CostCentreId: oldCostCentreId));
+        Check(historic.Summary.DaysTaken == 2,
+            "Historical leave remains under its source-period employee classification after a later transfer");
+        var futureClassification = await leave.GetOverviewAsync(new(options.PeriodStart, options.PeriodEnd, Search: code, DepartmentId: newDepartmentId));
+        Check(futureClassification.Summary.SourceRecords == 0,
+            "A later department cannot relabel earlier imported leave");
+        var currentClassification = await leave.GetOverviewAsync(new(september.PeriodStart, september.PeriodEnd, Search: code, DepartmentId: newDepartmentId));
+        Check(currentClassification.Summary.DaysTaken == 0.5m,
+            "Department filters use the later classification for the corresponding later source period");
+        var partial = await leave.GetOverviewAsync(new(new(2026, 7, 15), options.PeriodEnd, Search: tag));
+        Check(partial.Summary.SourceRecords == 0 && partial.Summary.DaysTaken is null,
+            "Leave overview does not prorate a monthly source report into a partial period");
         var unmappedCsv = header + $",\n{code},{type},15,10,0,0,10,0";
         var october = new LeaveImportOptions(new(2026, 10, 1), new(2026, 10, 31));
         var unmappedBatch = await Stage(unmappedCsv, october);
@@ -75,27 +112,14 @@ internal static class LeaveDatabaseChecks
             "Values under unnamed export columns remain staged with review issues");
         await Rejected(() => imports.PublishAsync(unmappedBatch.ImportBatchId), 50001,
             "Unmapped source values cannot be silently discarded during leave publication");
-        var draft = new LeaveRequestDraft(employmentId, type, [new() { LeaveDate = new(2026, 7, 31), Days = 0.5m }, new() { LeaveDate = new(2026, 8, 3), Days = 1 }], "Synthetic request");
-        var requestId = await leave.CreateAsync(draft, "leave-checks");
-        var repeatedId = await leave.CreateAsync(draft, "leave-checks");
-        Check(requestId == repeatedId && (await leave.GetEventsAsync(requestId)).Count == 1, "Retrying the same leave submission is idempotent, including fractional-day requests");
-        await Rejected(() => leave.CreateAsync(draft with { Notes = "Changed after submission" }, "leave-checks"), 50018, "A retry cannot silently change the contents of an already saved request");
-        Check((await leave.GetDaysAsync(requestId)).Sum(day => day.Days) == 1.5m, "Actual leave allocations retain partial days across month boundaries");
-        await Rejected(() => leave.CreateAsync(new(employmentId, type, [new() { LeaveDate = new(2026, 7, 31), Days = 0.6m }], null), "leave-checks"), 50012, "Pending and approved requests cannot exceed one day per person on the same date");
-        await Rejected(() => leave.CreateAsync(new(oldEmploymentId, type, [new() { LeaveDate = new(2026, 7, 31), Days = 1 }], null), "leave-checks"), 50011, "Leave dates after an actual termination are rejected while planned contract ends do not block the current engagement");
-        var request = (await leave.GetRequestsAsync(options.PeriodStart, august.PeriodEnd, employmentId)).Single();
-        await leave.SetStatusAsync(requestId, request.Version, "Approved", "leave-approver");
-        await Rejected(() => leave.SetStatusAsync(requestId, request.Version, "Rejected", "stale-reviewer"), 50014, "Stale leave decisions cannot overwrite a concurrent status change");
-        Check((await leave.GetEventsAsync(requestId)).Count == 2 && (await leave.GetEventsAsync(requestId)).Last().Actor == "leave-approver", "Leave capture and approval retain their original audit actors and status history");
         var report = await reports.GetAsync(options.PeriodStart, options.PeriodEnd, type);
-        var july = report.Months.Single();
-        Check(report.Summary.LeaveDaysTaken == 2 && july.SageLeaveDaysTaken == 2 && july.LeaveDaysTaken == 0.5m, "Dashboard keeps Sage period totals separate from approved dated requests without double counting");
-        Check((await leave.GetBalancesAsync(options.PeriodEnd, employmentId)).Single().BalanceCarriedForward == 9.25m, "Approving requests does not overwrite Sage's imported leave balance");
-        request = (await leave.GetRequestsAsync(options.PeriodStart, august.PeriodEnd, employmentId)).Single();
-        await leave.SetStatusAsync(requestId, request.Version, "Cancelled", "leave-approver", "Synthetic correction");
-        report = await reports.GetAsync(options.PeriodStart, options.PeriodEnd, type);
-        Check(report.Months.Single().LeaveDaysTaken == 0 && report.Summary.LeaveDaysTaken == 2, "Cancelling a request updates recorded request activity while preserving the independent Sage report");
+        Check(report.Summary.LeaveDaysTaken == 2 && report.Months.Single().SageLeaveDaysTaken == 2,
+            "Dashboard leave totals come exclusively from published Sage period reports");
+        Check(report.Months.Single().EmployeesWithLeave == 1,
+            "Monthly reported-leave headcount uses Sage Taken without inferring daily absence");
         await imports.SetDeletedAsync(batch.ImportBatchId, true, "leave-checks");
+        Check((await leave.GetOverviewAsync(new(options.PeriodStart, options.PeriodEnd, Search: code))).Summary.SourceRecords == 0,
+            "Audited leave import removal also excludes the employee-by-type overview");
         Check((await leave.GetBalancesAsync(options.PeriodEnd, employmentId)).Count == 0 && await sql.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM hr.LeaveBalance WHERE SourceBatchId=@id", new { id = batch.ImportBatchId }) == 1, "Deleted leave imports disappear from reporting while retaining source balances for audit");
         await Rejected(() => imports.PublishAsync(replacement.ImportBatchId), 50001, "Deleted leave imports keep their reserved period keys and cannot be replaced by a new file");
         await imports.SetDeletedAsync(batch.ImportBatchId, false, "leave-checks");

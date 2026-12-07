@@ -1,0 +1,222 @@
+@using ClassLibrary.HoursAndLeave.Data
+@using ClassLibrary.HoursAndLeave.Models
+@inject ILeaveRepository Leave
+@inject AuthenticationStateProvider Authentication
+@inject IAuthorizationService Authorization
+@inject HrErrorReporter Errors
+
+<MessageBanner Message="@error" Tone="error" />
+<section class="hr-panel">
+    <div class="hr-panel-header">
+        <div>
+            <h2>Leave days taken</h2>
+            <p>One employee engagement per row, with leave types across the columns.</p>
+        </div>
+    </div>
+    <div class="hr-panel-body hr-filter-bar">
+        <div class="hr-field">
+            <label for="leave-overview-from">Period from</label>
+            <InputDate id="leave-overview-from" class="form-control" @bind-Value="from" disabled="@busy" />
+        </div>
+        <div class="hr-field">
+            <label for="leave-overview-to">Period up to</label>
+            <InputDate id="leave-overview-to" class="form-control" @bind-Value="to" disabled="@busy" />
+        </div>
+        <div class="hr-field">
+            <label for="leave-overview-search">Employee name or code</label>
+            <input id="leave-overview-search" class="form-control" @bind="search" maxlength="200" disabled="@busy" />
+        </div>
+        <div class="hr-field">
+            <label for="leave-overview-department">Department</label>
+            <select id="leave-overview-department" class="form-select" @bind="departmentId" disabled="@busy">
+                <option value="">All departments</option>
+                @foreach (var option in options.Where(option => option.Dimension == "Department"))
+                {
+                    <option value="@option.Id">@option.Name</option>
+                }
+            </select>
+        </div>
+        <div class="hr-field">
+            <label for="leave-overview-cost-centre">Cost centre</label>
+            <select id="leave-overview-cost-centre" class="form-select" @bind="costCentreId" disabled="@busy">
+                <option value="">All cost centres</option>
+                @foreach (var option in options.Where(option => option.Dimension == "CostCentre"))
+                {
+                    <option value="@option.Id">@option.Name</option>
+                }
+            </select>
+        </div>
+        <button id="apply-leave-overview" class="btn btn-primary" @onclick="ApplyAsync" disabled="@busy">Apply filters</button>
+        <button class="btn btn-link" @onclick="ClearAsync" disabled="@busy">Clear filters</button>
+    </div>
+</section>
+@if (busy)
+{
+    <p role="status">Loading leave days taken…</p>
+}
+else if (report is not null)
+{
+    <div class="hr-metrics">
+        <MetricCard Label="Employees in this view" Value="@report.Summary.Employees.ToString("N0")" Hint="Employment engagements with matching leave records" Icon="people" />
+        <MetricCard Label="Days taken" Value="@(report.Summary.DaysTaken?.ToString("0.####") ?? "Unavailable")" Hint="Published Sage Period Taken, in days" Icon="calendar" />
+        <MetricCard Label="Source records" Value="@report.Summary.SourceRecords.ToString("N0")" Hint="Complete source periods inside your selected range" Icon="file" />
+        <MetricCard Label="Latest source period" Value="@(report.Summary.LastPeriodEnd?.ToString("dd MMM yyyy") ?? "Unavailable")" Hint="Latest matching leave report end date" Icon="history" />
+    </div>
+    <section class="hr-panel hr-matrix" id="leave-overview-grid">
+        <div class="hr-panel-header">
+            <h2>Employee leave overview</h2>
+            <span class="hr-tag">Days taken only</span>
+        </div>
+        @if (report.Employees.Count == 0)
+        {
+            <EmptyState Title="No published leave records match this view" Description="Choose another period or clear filters. Source periods must fit completely within the selected range." />
+        }
+        else
+        {
+            <div class="hr-table-wrap">
+                <table class="hr-table">
+                    <thead>
+                        <tr>
+                            <th>Employee code</th>
+                            <th>Display name</th>
+                            @foreach (var column in report.Columns)
+                            {
+                                <th title="@column.Code">@column.Label</th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var employee in report.Employees)
+                        {
+                            var cells = report.Cells.Where(cell => cell.EmploymentId == employee.EmploymentId)
+                                .ToDictionary(cell => cell.LeaveTypeCode, StringComparer.OrdinalIgnoreCase);
+                            <tr>
+                                <td>
+                                    <a href="@($"employees/{employee.EmploymentId}?tab=leave")">@employee.EmployeeCode</a>
+                                    <small>Engaged @employee.DateEngaged.ToString("dd MMM yyyy")</small>
+                                </td>
+                                <td>@employee.DisplayName</td>
+                                @foreach (var column in report.Columns)
+                                {
+                                    <td>
+                                        @if (cells.TryGetValue(column.Code, out var cell))
+                                        {
+                                            <span title="@($"{cell.SourcePeriods} source period(s): {cell.FirstPeriodStart:dd MMM yyyy} – {cell.LastPeriodEnd:dd MMM yyyy}")">@cell.DaysTaken.ToString("0.####")</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="hr-muted" title="No matching published record for this leave type">—</span>
+                                        }
+                                    </td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                    <tfoot>
+                        <tr>
+                            <th colspan="2">All matching employees</th>
+                            @foreach (var column in report.Columns)
+                            {
+                                <th>@(report.Totals.FirstOrDefault(total => total.Dimension == "LeaveType" && total.Code.Equals(column.Code, StringComparison.OrdinalIgnoreCase))?.DaysTaken.ToString("0.####") ?? "—")</th>
+                            }
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        }
+        <div class="hr-table-footer">
+            <span>Page @(offset / PageSize + 1) · @report.Summary.Employees engagements across all matching records</span>
+            <div class="hr-pagination">
+                <button class="btn btn-outline-secondary" disabled="@(busy || offset == 0)" @onclick="() => PageAsync(-PageSize)">Previous</button>
+                <button class="btn btn-outline-secondary" disabled="@(busy || offset + PageSize >= report.Summary.Employees)" @onclick="() => PageAsync(PageSize)">Next</button>
+            </div>
+        </div>
+        <div class="hr-panel-body">
+            <p class="hr-muted hr-small">
+                Values are days taken from published Sage reports.
+                An explicit source zero is 0; missing records are —. Additional source leave codes stay separate.
+                Department/cost-centre classification uses the latest employee snapshot on or before each source period end.
+                Source totals do not establish the actual dates leave occurred within a period.
+            </p>
+        </div>
+    </section>
+    @if (report.Summary.SourceRecords > 0)
+    {
+        <div class="hr-two-col">
+            <LeaveDistributionChart Title="Days taken by leave type" Values="@Distribution("LeaveType")" />
+            <LeaveDistributionChart Title="Days taken by department" Values="@Distribution("Department")" />
+        </div>
+    }
+}
+
+@code
+{
+    [Parameter] public long? EmploymentId { get; set; }
+    private const int PageSize = 50;
+    private DateTime from = FinancialYear.Start(DateTime.Today), to = DateTime.Today;
+    private int? departmentId, costCentreId;
+    private string? search, error;
+    private int offset;
+    private bool busy;
+    private LeaveOverviewReport? report;
+    private IReadOnlyList<EmployeeFilterOption> options = [];
+    protected override Task OnParametersSetAsync()
+    {
+        offset = 0;
+        return LoadAsync();
+    }
+    private Task ApplyAsync()
+    {
+        offset = 0;
+        return LoadAsync();
+    }
+    private Task ClearAsync()
+    {
+        search = null;
+        departmentId = costCentreId = null;
+        return ApplyAsync();
+    }
+    private Task PageAsync(int change)
+    {
+        offset = Math.Max(0, offset + change);
+        return LoadAsync();
+    }
+    private IReadOnlyList<LeaveDistributionValue> Distribution(string dimension) => report!.Totals
+        .Where(total => total.Dimension == dimension).OrderBy(total => total.Code, StringComparer.OrdinalIgnoreCase)
+        .Select(total => new LeaveDistributionValue(dimension == "LeaveType" ? LeaveOverviewColumn.LabelFor(total.Code) : total.Name, total.DaysTaken)).ToArray();
+    private async Task LoadAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+        busy = true;
+        error = null;
+        report = null;
+        try
+        {
+            var user = (await Authentication.GetAuthenticationStateAsync()).User;
+            if (!(await Authorization.AuthorizeAsync(user, HrPolicies.Read)).Succeeded)
+            {
+                options = [];
+                throw new InvalidDataException("HR access is required to view leave records.");
+            }
+            var query = new LeaveOverviewQuery(from, to, search, departmentId, costCentreId, EmploymentId, offset, PageSize);
+            query.Validate();
+            report = await Leave.GetOverviewAsync(query);
+            options = report.Options;
+        }
+        catch (InvalidDataException exception)
+        {
+            error = exception.Message;
+        }
+        catch (Exception exception) when (exception is System.Data.Common.DbException or InvalidOperationException)
+        {
+            error = Errors.Report(exception, "Load leave overview");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

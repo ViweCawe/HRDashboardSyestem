@@ -1,0 +1,100 @@
+@using System.Globalization
+<section class="hr-panel">
+    <div class="hr-panel-header">
+        <div>
+            <h2>@Title</h2>
+            <p>Employment engagements in the selected and comparison snapshots.</p>
+        </div>
+    </div>
+    <div class="hr-panel-body">
+        <ul class="hr-chart-legend">
+            <li><span style="background:#16796e"></span>Selected period</li>
+            <li><span style="background:#376ca0"></span>Comparison period</li>
+        </ul>
+        @if (Values.Count == 0)
+        {
+            <EmptyState Title="No matching source categories" Description="Choose another period or adjust the workforce filters." />
+        }
+        else
+        {
+            <div class="hr-bar-scroll">
+                <svg viewBox="@($"0 0 640 {Height}")" class="hr-bar-chart" role="img" aria-label="@Title">
+                    <title>@Title</title>
+                    @for (var index = 0; index < Values.Count; index++)
+                    {
+                        var row = Values[index];
+                        var y = 15 + index * 52;
+                        <g>
+                            <text x="0" y="@(y + 16)" class="hr-chart-label"><title>@row.Name</title>@ShortName(row.Name)</text>
+                            @if (row.Selected is decimal selected)
+                            {
+                                <rect x="190" y="@y" width="@Number(Width(selected))" height="15" fill="#16796e" tabindex="0">
+                                    <title>@row.Name · Selected: @selected.ToString("0.####") engagements</title>
+                                </rect>
+                                <g>
+                                    <text x="@Number(197 + Width(selected))" y="@(y + 12)" class="hr-chart-label">@selected.ToString("0.####")</text>
+                                </g>
+                            }
+                            else
+                            {
+                                <g>
+                                    <text x="190" y="@(y + 12)" class="hr-chart-label">Unavailable</text>
+                                </g>
+                            }
+                            @if (row.Comparison is decimal previous)
+                            {
+                                <rect x="190" y="@(y + 19)" width="@Number(Width(previous))" height="15" fill="#376ca0" tabindex="0">
+                                    <title>@row.Name · Comparison: @previous.ToString("0.####") engagements</title>
+                                </rect>
+                                <g>
+                                    <text x="@Number(197 + Width(previous))" y="@(y + 31)" class="hr-chart-label">@previous.ToString("0.####")</text>
+                                </g>
+                            }
+                            else
+                            {
+                                <g>
+                                    <text x="190" y="@(y + 31)" class="hr-chart-label">Unavailable</text>
+                                </g>
+                            }
+                        </g>
+                    }
+                </svg>
+            </div>
+            <details>
+                <summary>View comparison data</summary>
+                <div class="hr-table-wrap">
+                    <table class="hr-table">
+                        <thead>
+                            <tr>
+                                <th>Category</th>
+                                <th>Selected engagements</th>
+                                <th>Comparison engagements</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in Values)
+                            {
+                                <tr>
+                                    <td>@row.Name</td>
+                                    <td>@(row.Selected?.ToString("0.####") ?? "Unavailable")</td>
+                                    <td>@(row.Comparison?.ToString("0.####") ?? "Unavailable")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </details>
+        }
+    </div>
+</section>
+
+@code
+{
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public IReadOnlyList<CategoryComparisonValue> Values { get; set; } = [];
+    private int Height => Math.Max(80, Values.Count * 52 + 15);
+    private decimal Maximum => Math.Max(1, Values.SelectMany(value => new[] { value.Selected, value.Comparison }).Max() ?? 1);
+    private decimal Width(decimal value) => 385m * value / Maximum;
+    private static string Number(decimal value) => value.ToString("0.####", CultureInfo.InvariantCulture);
+    private static string ShortName(string value) => value.Length > 29 ? value[..26] + "…" : value;
+}

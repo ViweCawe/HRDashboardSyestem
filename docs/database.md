@@ -32,7 +32,7 @@ HoursEntry stores decimal(18,4) MinutesQuantity, original SourceQuantity, source
 
 LeaveBalance retains decimal(18,4) source precision, including values such as 5.2984. Its key is employment + leave type + period. UnitCode belongs to LeaveType; TakenBasis records Period/YTD/Cycle/Unknown. Do not sum balance snapshots or cumulative Taken values across periods. Monthly balance data cannot support dated leave-event reporting.
 
-ReportingPeriod stores actual source boundaries and grain. ImportBatch.ReportingPeriodId is optional for employee snapshots. Hours has staging/link validation/publication and employee-profile queries. Leave ingestion now uses the confirmed Days/Period source mapping. LeaveRequest, LeaveRequestDay and LeaveRequestEvent add independently captured HR requests with audit, retry and concurrency safeguards; source balances are not decremented on approval. See leave-management.md.
+ReportingPeriod stores actual source boundaries and grain. ImportBatch.ReportingPeriodId is optional for employee snapshots. Hours has staging/link validation/publication and employee-profile queries. Leave ingestion now uses the confirmed Days/Period source mapping. The days-taken matrix and organization-wide Hours view use named read procedures over normalized facts. Retired LeaveRequest, LeaveRequestDay and LeaveRequestEvent tables/procedures are retained for existing audit records; the application no longer calls them. See leave-management.md.
 
 ## Security and deployment
 

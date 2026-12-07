@@ -78,7 +78,7 @@ use `scripts/Grant-HrRole.sql` in the **Identity database** to grant HRAdmin or
 HRReader. The setup script does not grant privileges to an arbitrary account.
 
 Start the application and use the HRAdmin employee-import screen with the synthetic
-CSV example. Preserve source snapshot dates. Hours CSV ingestion is implemented; see hours-import.md. Leave ingestion and HR request capture are implemented; see leave-management.md for the database update and runtime checks.
+CSV example. Preserve source snapshot dates. Hours CSV ingestion is implemented; see hours-import.md. Leave ingestion and days-taken reporting are implemented; see leave-management.md for the database update and runtime checks.
 
 ## Verification boundary
 

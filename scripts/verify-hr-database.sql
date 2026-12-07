@@ -12,7 +12,8 @@ FROM (VALUES
     ('hr.spEmployeeImport_Get','P'), ('hr.spEmployeeImport_Rows','P'),
     ('hr.spEmployeeImport_Issues','P'), ('hr.spEmployeeImport_Publish','P'),
     ('hr.spEmployeeImport_Dashboard','P'), ('hr.spEmployeeImport_SetDeleted','P'),
-    ('hr.spEmployee_Workforce','P'), ('hr.EmployeeWorkforceAt','IF')) expected(ObjectName, ObjectType);
+    ('hr.spEmployee_Workforce','P'), ('hr.spEmployee_WorkforceTrend','P'),
+    ('hr.EmployeeWorkforceAt','IF'), ('hr.EmployeeAssignmentAt','IF')) expected(ObjectName, ObjectType);
 
 SELECT expected.ParameterName,
     CASE WHEN EXISTS (SELECT 1 FROM sys.parameters p
@@ -45,7 +46,7 @@ FROM (VALUES
     ('hr.spHoursImport_Stage'), ('hr.spHoursImport_ValidateLinks'), ('hr.spHoursImport_Revalidate'),
     ('hr.spHoursImport_Publish'), ('hr.spHoursImport_Get'), ('hr.spHoursImport_List'),
     ('hr.spHoursImport_Rows'), ('hr.spHoursImport_Issues'), ('hr.spHoursImport_SetDeleted'),
-    ('hr.spHours_ForEmployment')) expected(ObjectName);
+    ('hr.spHours_ForEmployment'), ('hr.spHours_Overview')) expected(ObjectName);
 SELECT expected.TableName, expected.ColumnName,
     CASE WHEN COL_LENGTH(expected.TableName, expected.ColumnName) IS NOT NULL THEN 'Present' ELSE 'Missing or not visible' END Result
 FROM (VALUES ('hr.ImportBatch','HoursLayout'), ('hr.ImportBatch','HoursFormat'),
@@ -61,11 +62,11 @@ FROM (VALUES
     ('hr.spLeaveImport_Stage'), ('hr.spLeaveImport_ValidateLinks'), ('hr.spLeaveImport_Revalidate'),
     ('hr.spLeaveImport_Publish'), ('hr.spLeaveImport_Get'), ('hr.spLeaveImport_List'),
     ('hr.spLeaveImport_Rows'), ('hr.spLeaveImport_Issues'), ('hr.spLeaveImport_SetDeleted'),
-    ('hr.spLeave_Requests'), ('hr.spLeave_Balances'), ('hr.spLeave_Types'),
-    ('hr.spLeaveRequest_Create'), ('hr.spLeaveRequest_SetStatus'), ('hr.spLeaveRequest_Days'),
-    ('hr.spLeaveRequest_Events'), ('hr.spDashboard_Overview')) expected(ObjectName);
+    ('hr.spLeave_Overview'), ('hr.spLeave_Balances'), ('hr.spLeave_Types'),
+    ('hr.spDashboard_Overview')) expected(ObjectName);
 SELECT expected.TableName, expected.ColumnName,
     CASE WHEN COL_LENGTH(expected.TableName, expected.ColumnName) IS NOT NULL THEN 'Present' ELSE 'Missing or not visible' END Result
-FROM (VALUES ('hr.ImportBatch','LeaveUnit'), ('hr.ImportBatch','LeaveTakenBasis'),
-    ('hr.LeaveRequest','SubmissionId'), ('hr.LeaveRequest','Version'),
-    ('hr.LeaveRequestDay','LeaveDate'), ('hr.LeaveRequestEvent','Actor')) expected(TableName, ColumnName);
+FROM (VALUES ('hr.ImportBatch','LeaveUnit'), ('hr.ImportBatch','LeaveTakenBasis')) expected(TableName, ColumnName);
+
+-- Retired request tables/procedures remain in the SQL project for existing audit
+-- records. They are not required by any active application UI/repository call.

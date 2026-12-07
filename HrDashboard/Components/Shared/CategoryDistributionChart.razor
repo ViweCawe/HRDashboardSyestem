@@ -1,0 +1,109 @@
+@using System.Globalization
+<section class="hr-panel">
+    <div class="hr-panel-header">
+        <div>
+            <h2>@Title</h2>
+            <p>@Description</p>
+        </div>
+    </div>
+    <div class="hr-panel-body hr-distribution">
+        @if (Total > 0)
+        {
+            <svg viewBox="0 0 200 200" role="img" aria-label="@Title" class="hr-donut">
+                <title>@Title</title>
+                @foreach (var segment in Segments())
+                {
+                    @if (Pie)
+                    {
+                        <path d="@PiePath(segment)" fill="@segment.Color" tabindex="0">
+                            <title>@segment.Name: @segment.Value.ToString("0.####") @Unit (@segment.Percent.ToString("0.#")%)</title>
+                        </path>
+                    }
+                    else
+                    {
+                        <circle cx="100" cy="100" r="70" fill="none" stroke="@segment.Color" stroke-width="30"
+                                pathLength="100" stroke-dasharray="@($"{Number(segment.Percent)} {Number(100 - segment.Percent)}")"
+                                stroke-dashoffset="@Number(-segment.Offset)" transform="rotate(-90 100 100)" tabindex="0">
+                            <title>@segment.Name: @segment.Value.ToString("0.####") @Unit (@segment.Percent.ToString("0.#")%)</title>
+                        </circle>
+                    }
+                }
+                @if (!Pie)
+                {
+                    <g>
+                        <text x="100" y="98" text-anchor="middle" class="hr-donut-total">@Total.ToString("0.####")</text>
+                        <text x="100" y="119" text-anchor="middle" class="hr-chart-label">@Unit</text>
+                    </g>
+                }
+            </svg>
+        }
+        else
+        {
+            <p>No positive values are available in this filtered view.</p>
+        }
+        <ul class="hr-distribution-legend">
+            @foreach (var segment in Segments())
+            {
+                <li>
+                    <span class="hr-legend-swatch" style="@($"background:{segment.Color}")"></span>
+                    <span>@segment.Name</span>
+                    <small class="hr-muted">@segment.Percent.ToString("0.#")%</small>
+                    <strong>@segment.Value.ToString("0.####")</strong>
+                </li>
+            }
+        </ul>
+    </div>
+</section>
+
+@code
+{
+    [Parameter] public bool Pie { get; set; }
+    [Parameter] public string Description { get; set; } = "";
+    [Parameter] public string Unit { get; set; } = "records";
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public IReadOnlyList<CategoryDistributionValue> Values { get; set; } = [];
+    private static readonly string[] Colors = ["#16796e", "#376ca0", "#a46a26", "#8971b2", "#c15d65", "#52869a", "#789146"];
+    private decimal Total => Values.Where(value => value.Value > 0).Sum(value => value.Value);
+    private static string Number(decimal number) => number.ToString("0.######", CultureInfo.InvariantCulture);
+    private IEnumerable<Segment> Segments()
+    {
+        if (Total <= 0)
+        {
+            yield break;
+        }
+        var offset = 0m;
+        var index = 0;
+        foreach (var value in Values)
+        {
+            var color = Colors[index++ % Colors.Length];
+            if (value.Value <= 0)
+            {
+                continue;
+            }
+
+            var percent = 100m * value.Value / Total;
+            yield return new(value.Name, value.Value, percent, offset, color);
+            offset += percent;
+        }
+    }
+    private static string PiePath(Segment segment)
+    {
+        // A full circle needs two arcs; one arc cannot end where it starts.
+        if (segment.Percent >= 100)
+        {
+            return "M 100 15 A 85 85 0 1 1 100 185 A 85 85 0 1 1 100 15 Z";
+        }
+
+        static (decimal X, decimal Y) Position(decimal percent)
+        {
+            var angle = (double)percent * Math.PI / 50 - Math.PI / 2;
+            return (100 + 85 * (decimal)Math.Cos(angle), 100 + 85 * (decimal)Math.Sin(angle));
+        }
+
+        var start = Position(segment.Offset);
+        var end = Position(segment.Offset + segment.Percent);
+        return $"M 100 100 L {Number(start.X)} {Number(start.Y)} A 85 85 0 {(segment.Percent > 50 ? 1 : 0)} 1 {Number(end.X)} {Number(end.Y)} Z";
+    }
+
+    private sealed record Segment(string Name, decimal Value, decimal Percent, decimal Offset, string Color);
+}

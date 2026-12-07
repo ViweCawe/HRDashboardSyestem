@@ -65,6 +65,23 @@ internal static class HoursDatabaseChecks
             "Every imported hours quantity retains its original staging-row and batch lineage");
         Check((await hours.GetForEmploymentAsync(oldId)).Count == 0,
             "A reappointed person's earlier engagement does not inherit their new employee code's hours");
+        var organization = await hours.GetOverviewAsync(new(july.PeriodStart, july.PeriodEnd, Search: Code("NEW"), PageSize: 1));
+        Check(organization.Rows.Count == 1 && organization.Summary.Records == 4
+            && organization.Summary.Employees == 1
+            && organization.Summary.NormalHours is decimal normalHours && Math.Abs(normalHours - 8282m / 60m) < 0.000001m,
+            "Organization hours page by source record while keeping totals across all matching records");
+        Check(organization.Rows.All(row => row.EmployeeCode == Code("NEW") && row.AssignmentSnapshotDate is null),
+            "Organization hours never use a future employee snapshot to classify earlier hours");
+        var unknownAssignment = await hours.GetOverviewAsync(new(july.PeriodStart, july.PeriodEnd, Search: Code("NEW"), DepartmentId: 0));
+        Check(unknownAssignment.Summary.Records == 4,
+            "Unclassified historical hours remain visible and can be filtered explicitly");
+        var normalCategoryId = await sql.ExecuteScalarAsync<int>("SELECT HoursCategoryId FROM hr.HoursCategory WHERE Code='CLOCK_NORMAL'");
+        var normalOnly = await hours.GetOverviewAsync(new(july.PeriodStart, july.PeriodEnd, Search: Code("NEW"), CategoryId: normalCategoryId));
+        Check(normalOnly.Summary.Records == 1 && normalOnly.Summary.OvertimeHours is null,
+            "Hours category filters apply to the summary as well as rows without inventing missing overtime");
+        var wrongLayout = await hours.GetOverviewAsync(new(july.PeriodStart, july.PeriodEnd, Search: Code("NEW"), Layout: "Salaried"));
+        Check(wrongLayout.Summary.Records == 0 && wrongLayout.Summary.NormalHours is null,
+            "Organization hours layout filters exclude other source layouts");
         var duplicate = await Stage(csv);
         await imports.PublishAsync(duplicate.ImportBatchId);
         Check(duplicate.ImportBatchId == first.ImportBatchId && await FactCount(first.ImportBatchId) == 4,
@@ -202,6 +219,8 @@ internal static class HoursDatabaseChecks
         Check((await imports.GetBatchAsync(first.ImportBatchId)) is { Status: "Deleted", DeletedBy: "hours-admin" }
             && (await imports.GetBatchAsync(first.ImportBatchId))!.DeletedOn == deletedOn,
             "Hours deletion is audited and repeatable without replacing the original actor/time");
+        Check((await hours.GetOverviewAsync(new(july.PeriodStart, july.PeriodEnd, Search: Code("NEW")))).Summary.Records == 0,
+            "Audited hours removal also excludes the organization-wide report");
         Check((await hours.GetForEmploymentAsync(newId, july.PeriodStart, july.PeriodEnd)).Count == 0 && await FactCount(first.ImportBatchId) == 4,
             "Deleted hours disappear from employee history while source quantities remain retained");
         Check((await Stage(csv)).Status == "Deleted", "Re-uploading a deleted hours file does not silently restore it");

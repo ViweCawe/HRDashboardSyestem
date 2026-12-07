@@ -1,151 +1,17 @@
-@using ClassLibrary.HoursAndLeave.Data
-@using ClassLibrary.HoursAndLeave.Models
-@inject ILeaveRepository Leave
-@inject AuthenticationStateProvider Authentication
-@inject IAuthorizationService Authorization
-@inject HrErrorReporter Errors
-
-<section class="hr-panel" id="leave-balances">
-    <div class="hr-panel-header">
-        <div>
-            <h2>Leave balances and history</h2>
-            <p>Sage reports balances in days. Taken is for the source reporting period. Requests do not automatically change these imported balances.</p>
-        </div>
+<LeaveOverview @key="(EmploymentId, nameof(LeaveOverview))" EmploymentId="@EmploymentId" />
+<section class="hr-panel">
+    <div class="hr-panel-body">
+        <button class="btn btn-link" aria-expanded="@showSourceHistory" @onclick="() => showSourceHistory = !showSourceHistory">
+            @(showSourceHistory ? "Hide detailed source balance history" : "Show detailed source balance history")
+        </button>
     </div>
-    <MessageBanner Message="@error" Tone="error" />
-    <div class="hr-panel-body hr-filter-bar">
-        <div class="hr-field">
-            <label for="balance-as-of">Balance as of</label>
-            <InputDate id="balance-as-of" class="form-control" @bind-Value="asOf" disabled="@busy" />
-        </div>
-        <label>
-            <InputCheckbox @bind-Value="history" disabled="@busy" /> Show all balance snapshots up to this date</label>
-        <div class="hr-field">
-            <label for="balance-search">Employee name or code</label>
-            <input id="balance-search" class="form-control" @bind="search" maxlength="200" disabled="@busy" />
-        </div>
-        <button class="btn btn-outline-primary" @onclick="SearchAsync" disabled="@busy">Refresh balances</button>
-    </div>
-    @if (busy)
-    {
-        <p role="status">Loading leave balances…</p>
-    }
-
-    else if (balances.Count == 0 && error is null) { <EmptyState Title="No published leave balances" Description="Import a Sage leave balance report, review employee links and publish it." />
-}
-
-else if (balances.Count > 0)
-{
-    <div class="hr-table-wrap">
-        <table class="hr-table">
-            <thead>
-                <tr>
-                    @if (EmploymentId is null)
-                    {
-                        <th>Employee</th>
-                    }
-                    <th>Period end</th>
-                    <th>Leave type</th>
-                    <th>Entitlement</th>
-                    <th>Brought forward</th>
-                    <th>Accrued</th>
-                    <th>Taken</th>
-                    <th>Carried forward</th>
-                    <th>Units / basis</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var row in balances)
-                {
-                    <tr>
-                        @if (EmploymentId is null)
-                        {
-                            <td>
-                                <a href="@($"employees/{row.EmploymentId}?tab=leave")">@row.EmployeeCode</a>
-                                <small>@row.DisplayName</small>
-                            </td>
-                        }
-
-                        <td>@row.PeriodEnd.ToString("dd MMM yyyy")</td>
-                        <td>@row.LeaveTypeCode</td>
-                        <td>@row.Entitlement.ToString("0.####")</td>
-                        <td>@row.BalanceBroughtForward.ToString("0.####")</td>
-                        <td>@row.AccruedThisPeriod.ToString("0.####")</td>
-                        <td>@row.Taken.ToString("0.####")</td>
-                        <td>@row.BalanceCarriedForward.ToString("0.####")</td>
-                        <td>@row.UnitCode / @row.TakenBasis</td>
-                    </tr>
-                }
-            </tbody>
-        </table>
-    </div>
-    <div class="hr-table-footer">
-        <span>Page @(offset / 50 + 1)</span>
-        <div class="hr-pagination">
-            <button class="btn btn-outline-secondary" disabled="@(busy || offset == 0)" @onclick="() => PageAsync(-50)">Previous</button>
-            <button class="btn btn-outline-secondary" disabled="@(busy || balances.Count < 50)" @onclick="() => PageAsync(50)">Next</button>
-        </div>
-    </div>
-}
 </section>
-@if (EmploymentId is long id)
+@if (showSourceHistory)
 {
-    <LeaveRequests EmploymentId="@id" />
+    <LeaveBalanceHistory @key="(EmploymentId, nameof(LeaveBalanceHistory))" EmploymentId="@EmploymentId" />
 }
-
 @code
 {
-    [Parameter]
-    public long? EmploymentId { get; set; }
-
-    private DateTime asOf = DateTime.Today;
-    private bool history, busy;
-    private string? error, search;
-    private int offset;
-    private IReadOnlyList<EmployeeLeaveBalance> balances = [];
-    protected override Task OnParametersSetAsync()
-    {
-        offset = 0;
-        return LoadAsync();
-    }
-
-    private async Task SearchAsync()
-    {
-        offset = 0;
-        await LoadAsync();
-    }
-
-    private async Task PageAsync(int change)
-    {
-        offset = Math.Max(0, offset + change);
-        await LoadAsync();
-    }
-
-    private async Task LoadAsync()
-    {
-        if (busy)
-        {
-            return;
-        }
-
-        busy = true;
-        error = null;
-        balances = [];
-        try
-        {
-            var user = (await Authentication.GetAuthenticationStateAsync()).User;
-            if ((await Authorization.AuthorizeAsync(user, HrPolicies.Read)).Succeeded)
-            {
-                balances = await Leave.GetBalancesAsync(asOf, EmploymentId, history, search, offset);
-            }
-        }
-        catch (Exception exception) when (exception is System.Data.Common.DbException or InvalidOperationException)
-        {
-            error = Errors.Report(exception, "Load leave balances");
-        }
-        finally
-        {
-            busy = false;
-        }
-    }
+    [Parameter] public long? EmploymentId { get; set; }
+    private bool showSourceHistory;
 }

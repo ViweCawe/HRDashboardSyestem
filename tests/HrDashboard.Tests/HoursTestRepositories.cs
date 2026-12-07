@@ -8,6 +8,22 @@ namespace HrDashboard.Tests;
 
 internal sealed class HoursTestRepository : IHoursImportRepository, IHoursRepository
 {
+    public HoursOverviewQuery? LastOverviewQuery { get; private set; }
+    public Exception? OverviewFailure { get; set; }
+    public HoursOverviewReport OrganizationReport { get; set; } = new(
+        new() { Employees = 80, Records = 120, NormalHours = 900, OvertimeHours = 12.5m },
+        [new() { EmploymentId = 101, EmployeeCode = "EX002", DisplayName = "Alex Example", PeriodStart = new(2026, 7, 1),
+            PeriodEnd = new(2026, 7, 31), CategoryName = "Normal Hours", HoursLayout = "Clocking", HoursFormat = "HoursMinutes",
+            SourceQuantity = 138.02m, MinutesQuantity = 8282, FileName = "synthetic-hours.csv", DepartmentName = "Operations", CostCentreName = "Operations" }],
+        [new() { Dimension = "Department", Id = 5, Name = "Operations" }, new() { Dimension = "CostCentre", Id = 4, Name = "Operations" },
+            new() { Dimension = "HoursCategory", Id = 1, Name = "Normal Hours" }]);
+
+    public Task<HoursOverviewReport> GetOverviewAsync(HoursOverviewQuery query, CancellationToken cancellationToken = default)
+    {
+        LastOverviewQuery = query;
+        return OverviewFailure is null ? Task.FromResult(OrganizationReport) : Task.FromException<HoursOverviewReport>(OverviewFailure);
+    }
+
     public int StageCalls { get; private set; }
     public int PublishCalls { get; private set; }
     public int RecheckCalls { get; private set; }
