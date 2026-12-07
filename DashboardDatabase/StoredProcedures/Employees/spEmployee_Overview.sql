@@ -2,9 +2,9 @@ CREATE PROCEDURE [hr].[spEmployee_Overview] @EmploymentId bigint, @HistoryFromDa
 AS
 BEGIN
     SET NOCOUNT ON;
-    SELECT e.PersonId, e.EmploymentId, e.EmployeeCode, COALESCE(p.DisplayName, CONCAT(p.FirstName, ' ', p.LastName)) DisplayName,
+    SELECT e.PersonId, e.EmploymentId, e.EmployeeCode, p.FirstName, p.LastName, p.DateOfBirth, COALESCE(p.DisplayName, CONCAT(p.FirstName, ' ', p.LastName)) DisplayName,
         e.DateEngaged, s.TerminationDate, s.PlannedEndDate, s.SnapshotDate, es.Name StatusName,
-        d.Name DepartmentName, j.Name JobTitleName, cr.Name CompanyRuleName, cc.Name CostCentreName, rd.Name RemunerationDefinitionName
+        d.Name DepartmentName, j.Name JobTitleName, pos.Name PositionName, s.GenderCode, s.RacialGroupCode, cr.Name CompanyRuleName, cc.Name CostCentreName, rd.Name RemunerationDefinitionName
     INTO #Linked
     FROM hr.Employment e JOIN hr.Person p ON p.PersonId = e.PersonId
     OUTER APPLY (SELECT TOP (1) ss.* FROM hr.EmployeeSnapshot ss JOIN hr.ImportBatch b ON b.ImportBatchId = ss.SourceBatchId AND b.Status = 'Published'
@@ -12,6 +12,7 @@ BEGIN
     LEFT JOIN hr.EmployeeStatus es ON es.EmployeeStatusId = s.EmployeeStatusId
     LEFT JOIN hr.Department d ON d.DepartmentId = s.DepartmentId
     LEFT JOIN hr.JobTitle j ON j.JobTitleId = s.JobTitleId
+    LEFT JOIN hr.Position pos ON pos.PositionId = s.PositionId
     LEFT JOIN hr.CompanyRule cr ON cr.CompanyRuleId = s.CompanyRuleId
     LEFT JOIN hr.CostCentre cc ON cc.CostCentreId = s.CostCentreId
     LEFT JOIN hr.RemunerationDefinition rd ON rd.RemunerationDefinitionId = s.RemunerationDefinitionId

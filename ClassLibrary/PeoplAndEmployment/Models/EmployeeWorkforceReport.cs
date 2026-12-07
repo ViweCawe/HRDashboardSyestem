@@ -14,6 +14,7 @@ public sealed class EmployeeWorkforcePeriod
     public DateTime? LastSnapshotDate { get; set; }
     public int? People { get; set; }
     public int? ActivePeople { get; set; }
+    public int? OnLeavePeople { get; set; }
     public int? Engagements { get; set; }
 }
 

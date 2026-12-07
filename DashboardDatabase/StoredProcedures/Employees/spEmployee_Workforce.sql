@@ -25,12 +25,17 @@ BEGIN
     SELECT periods.IsComparison, periods.RequestedDate, coverage.FirstSnapshotDate, coverage.LastSnapshotDate,
         CASE WHEN coverage.LastSnapshotDate IS NOT NULL THEN counts.People END People,
         CASE WHEN coverage.LastSnapshotDate IS NOT NULL THEN counts.ActivePeople END ActivePeople,
-        CASE WHEN coverage.LastSnapshotDate IS NOT NULL THEN counts.Engagements END Engagements
+        CASE WHEN coverage.LastSnapshotDate IS NOT NULL THEN counts.Engagements END Engagements,
+        CASE WHEN coverage.LastSnapshotDate IS NOT NULL THEN onLeave.People END OnLeavePeople
     FROM (VALUES (CONVERT(bit,0), @AsOfDate), (CONVERT(bit,1), @CompareDate)) periods(IsComparison, RequestedDate)
     OUTER APPLY (SELECT MIN(SnapshotDate) FirstSnapshotDate, MAX(SnapshotDate) LastSnapshotDate
         FROM #Population WHERE IsComparison = periods.IsComparison) coverage
     OUTER APPLY (SELECT COUNT(DISTINCT PersonId) People, COUNT(DISTINCT CASE WHEN IsActive = 1 THEN PersonId END) ActivePeople,
-        COUNT(*) Engagements FROM #Selected WHERE IsComparison = periods.IsComparison) counts;
+        COUNT(*) Engagements FROM #Selected WHERE IsComparison = periods.IsComparison) counts
+    OUTER APPLY (SELECT COUNT(DISTINCT p.PersonId) People FROM #Selected p
+        WHERE p.IsComparison = periods.IsComparison AND p.IsActive = 1 AND EXISTS
+        (SELECT 1 FROM hr.LeaveRequest r JOIN hr.LeaveRequestDay d ON d.LeaveRequestId = r.LeaveRequestId
+            WHERE r.EmploymentId = p.EmploymentId AND r.Status = 'Approved' AND d.LeaveDate = periods.RequestedDate)) onLeave;
 
     SELECT p.IsComparison, groups.Dimension, groups.ValueId, COALESCE(groups.Name, 'Not supplied') Name,
         COUNT(DISTINCT p.PersonId) People

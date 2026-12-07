@@ -16,14 +16,18 @@
 <div class="hr-nav-body">
     <p class="hr-nav-caption">WORKSPACE</p>
     <nav class="hr-nav" aria-label="Main navigation">
-        <NavLink href="" Match="NavLinkMatch.All">
+        <NavLink href="dashboard" Match="NavLinkMatch.All" class="@(currentUrl == "" ? "active" : null)">
             <AppIcon Name="overview" />
-            Overview
+            Dashboard
         </NavLink>
         <AuthorizeView Policy="@HrPolicies.Read" Context="hrReader">
             <NavLink href="employees">
                 <AppIcon Name="people" />
                 Employees
+            </NavLink>
+            <NavLink href="leave">
+                <AppIcon Name="calendar" />
+                Leave Management
             </NavLink>
         </AuthorizeView>
         <AuthorizeView Policy="@HrPolicies.Import" Context="hrAdmin">

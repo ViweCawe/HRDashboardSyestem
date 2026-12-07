@@ -1,0 +1,269 @@
+@page "/imports/leave/{BatchId:long}"
+@attribute [Authorize(Policy = HrPolicies.Import)]
+@rendermode InteractiveServer
+@using System.Security.Claims
+@using System.Text.Json
+@inject ILeaveImportRepository Imports
+@inject AuthenticationStateProvider Authentication
+@inject IAuthorizationService Authorization
+@inject HrErrorReporter Errors
+
+<PageTitle>Review leave import · HR Dashboard</PageTitle>
+<a class="hr-back-link" href="imports/leave">Back to leave imports</a>
+<MessageBanner Message="@error" Tone="error" />
+<MessageBanner Message="@message" Tone="success" />
+@if (loading)
+{
+    <p role="status">Loading leave batch…</p>
+}
+else if (batch is null)
+{
+    <EmptyState Title="Leave batch not found" Description="Choose an leave batch from the import centre." />
+}
+else
+{
+    <PageHeader Title="@batch.FileName" Description="Review the quantities, reporting settings and employee links before publishing." />
+    <div class="hr-metrics">
+        <MetricCard Label="Employee rows" Value="@batch.RowCount.ToString()" Hint="Employee and leave-type rows" />
+        <MetricCard Label="Valid rows" Value="@batch.ValidRowCount.ToString()" Hint="Validated and linked" />
+        <MetricCard Label="Rows to review" Value="@batch.InvalidRowCount.ToString()" Hint="Publication stays blocked" />
+        <MetricCard Label="Published quantities" Value="@batch.PublishedEntryCount.ToString()" Hint="Saved balance snapshots" />
+    </div>
+    <section class="hr-panel">
+        <div class="hr-panel-body">
+            <p>
+                <strong>Period:</strong> @batch.PeriodStart.ToString("dd MMM yyyy") – @batch.PeriodEnd.ToString("dd MMM yyyy")</p>
+            <p>
+                <strong>Units:</strong> @batch.LeaveUnit · <strong>Taken basis:</strong> @batch.LeaveTakenBasis</p>
+            <StatusBadge Status="@batch.Status" />
+            @if (batch.Status is "Review" or "Staged")
+            {
+                <button id="recheck-leave" class="btn btn-outline-secondary" disabled="@busy" @onclick="RecheckAsync">
+                    Recheck employee links
+                </button>
+            }
+            @if (batch.Status == "Staged" && batch.IssueCount == 0)
+            {
+                <button id="publish-leave" class="btn btn-primary" disabled="@busy" @onclick="PublishAsync">Publish leave</button>
+            }
+            @if (pendingDeletion is bool remove)
+            {
+                <div class="hr-note-card">
+                    <p>@(remove ? "Remove this import from reporting? Source rows and quantities will remain retained for audit and restoration." : "Restore this import to its previous status?")</p>
+                    <button id="confirm-leave-removal" class="btn btn-danger" disabled="@busy" @onclick="ConfirmDeletionAsync">Confirm</button>
+                    <button class="btn btn-outline-secondary" disabled="@busy" @onclick="() => pendingDeletion = null">Cancel</button>
+                </div>
+            }
+            else if (batch.Status == "Deleted")
+            {
+                <button id="restore-leave" class="btn btn-outline-secondary" disabled="@busy" @onclick="() => pendingDeletion = false">Restore import</button>
+            }
+            else
+            {
+                <button id="delete-leave" class="btn btn-outline-danger" disabled="@busy" @onclick="() => pendingDeletion = true">Delete import</button>
+            }
+            <p class="hr-small">
+                Balances are source-reported days. Taken covers this reporting period. Publishing balances does not create leave requests or attendance records.
+                Recheck links after importing missing employees. Correct quantity errors in the source or re-upload with the correct settings before publication.
+            </p>
+        </div>
+    </section>
+    @if (issues.Count > 0)
+    {
+        <section class="hr-panel">
+            <div class="hr-panel-header">
+                <div>
+                    <h2>Validation issues · @batch.IssueCount</h2>
+                    <p>Showing up to 200 issues with original source row numbers.</p>
+                </div>
+            </div>
+            <div class="hr-table-wrap">
+                <table class="hr-table">
+                    <thead>
+                        <tr>
+                            <th>Source row</th>
+                            <th>Column</th>
+                            <th>What needs attention</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var issue in issues)
+                        {
+                            <tr>
+                                <td>@issue.SourceRowNumber</td>
+                                <td>@issue.SourceField</td>
+                                <td>@issue.Message</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    }
+    <section class="hr-panel">
+        <div class="hr-panel-header">
+            <h2>Employee links and quantities</h2>
+        </div>
+        <div class="hr-table-wrap">
+            <table class="hr-table">
+                <thead>
+                    <tr>
+                        <th>Source row</th>
+                        <th>Employee</th>
+                        <th>Leave type</th>
+                        <th>Taken</th>
+                        <th>Carried forward</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in rows)
+                    {
+                        <tr>
+                            <td>@row.SourceRowNumber</td>
+                            <td>
+                                @if (row.ResolvedEmploymentId is long employmentId)
+                                {
+                                    <a href="@($"employees/{employmentId}?tab=leave")">@row.EmployeeCode</a>
+                                }
+                                else
+                                {
+                                    <span>@row.EmployeeCode · Needs review</span>
+                                }
+                            </td>
+                            <td>@row.LeaveTypeCode</td>
+                            <td>@row.Taken?.ToString("0.####")</td>
+                            <td>@row.BalanceCarriedForward?.ToString("0.####")</td>
+                            <td>
+                                <StatusBadge Status="@row.ValidationStatus" />
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <div class="hr-table-footer">
+            <span>Page @(offset / 50 + 1) · 50 source rows per page</span>
+            <div class="hr-pagination">
+                <button class="btn btn-outline-secondary" disabled="@(busy || offset == 0)" @onclick="() => ChangePageAsync(offset - 50)">Previous</button>
+                <button class="btn btn-outline-secondary" disabled="@(busy || offset + rows.Count >= batch.RowCount)" @onclick="() => ChangePageAsync(offset + 50)">Next</button>
+            </div>
+        </div>
+    </section>
+}
+
+@code
+{
+    [Parameter]
+    public long BatchId { get; set; }
+
+    private LeaveImportBatchSummary? batch;
+    private IReadOnlyList<LeaveImportPreviewRow> rows = [];
+    private IReadOnlyList<ImportIssue> issues = [];
+    private string? error, message;
+    private bool loading, busy;
+    private bool? pendingDeletion;
+    private int offset;
+    protected override Task OnParametersSetAsync()
+    {
+        offset = 0;
+        error = null;
+        message = null;
+        pendingDeletion = null;
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        try
+        {
+            batch = await Imports.GetBatchAsync(BatchId);
+            if (batch is not null)
+            {
+                issues = await Imports.GetIssuesAsync(BatchId);
+                rows = await Imports.GetRowsAsync(BatchId, offset);
+            }
+        }
+        catch (Exception exception) when (exception is System.Data.Common.DbException or InvalidOperationException)
+        {
+            batch = null;
+            error = Errors.Report(exception, "Load leave batch");
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task ChangePageAsync(int nextOffset)
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        busy = true;
+        error = null;
+        try
+        {
+            offset = Math.Max(0, nextOffset);
+            rows = await Imports.GetRowsAsync(BatchId, offset);
+        }
+        catch (Exception exception) when (exception is System.Data.Common.DbException or InvalidOperationException)
+        {
+            error = Errors.Report(exception, "Load leave preview");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private Task RecheckAsync() => ExecuteAsync((id, _) => Imports.RevalidateLinksAsync(id), "Employee links rechecked.");
+    private Task PublishAsync() => batch is { Status: "Staged", IssueCount: 0 } ? ExecuteAsync((id, _) => Imports.PublishAsync(id), "Leave published. Open an employee link to see the saved records.") : Task.CompletedTask;
+    private Task ConfirmDeletionAsync() => pendingDeletion is bool remove ? ExecuteAsync((id, actor) => Imports.SetDeletedAsync(id, remove, actor), remove ? "Leave import deleted from reporting." : "Leave import restored.") : Task.CompletedTask;
+    private async Task ExecuteAsync(Func<long, string, Task> mutation, string successMessage)
+    {
+        if (busy || batch is null)
+        {
+            return;
+        }
+
+        var targetBatchId = BatchId;
+        busy = true;
+        error = null;
+        message = null;
+        try
+        {
+            var user = (await Authentication.GetAuthenticationStateAsync()).User;
+            if (!(await Authorization.AuthorizeAsync(user, HrPolicies.Import)).Succeeded)
+            {
+                throw new InvalidOperationException("HR administrator access is required.");
+            }
+
+            var actor = user.FindFirstValue(ClaimTypes.NameIdentifier) ?? throw new InvalidOperationException("Sign in before changing leave imports.");
+            await mutation(targetBatchId, actor);
+            if (BatchId != targetBatchId)
+            {
+                return;
+            }
+
+            pendingDeletion = null;
+            await LoadAsync();
+            message = successMessage;
+        }
+        catch (Microsoft.Data.SqlClient.SqlException exception) when (exception.Number == 50001)
+        {
+            error = exception.Message;
+        }
+        catch (Exception exception) when (exception is System.Data.Common.DbException or InvalidOperationException)
+        {
+            error = Errors.Report(exception, "Change leave import");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

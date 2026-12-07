@@ -18,7 +18,7 @@
         <select id="document-type" class="form-select" value="Hours" @onchange="ChangeDocumentType" disabled="@busy">
             <option value="Employees">Employee list snapshot</option>
             <option value="Hours">Hours</option>
-            <option disabled>Leave balances — Coming next</option>
+            <option value="LeaveBalances">Leave balances</option>
         </select>
     </div>
 </section>
@@ -182,6 +182,10 @@
         if (args.Value?.ToString() == "Employees")
         {
             Navigation.NavigateTo("imports");
+        }
+        else if (args.Value?.ToString() == "LeaveBalances")
+        {
+            Navigation.NavigateTo("imports/leave");
         }
     }
 

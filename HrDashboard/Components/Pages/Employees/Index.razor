@@ -5,11 +5,11 @@
 @inject IEmployeeRepository Employees
 @inject HrErrorReporter Errors
 
-<PageTitle>Workforce · HR Dashboard</PageTitle>
+<PageTitle>Employees · HR Dashboard</PageTitle>
 <PageHeader
     Eyebrow="YOUR WORKFORCE"
-    Title="Employee workforce"
-    Description="Filter your workforce, compare imported periods and explore each employee's history.">
+    Title="Employees"
+    Description="Find employees, filter employment records and open individual details.">
     <Actions>
         <AuthorizeView Policy="@HrPolicies.Import">
             <a class="btn btn-primary" href="imports/employees">
@@ -51,10 +51,6 @@
                 <label for="as-of">Snapshot date up to</label>
                 <InputDate id="as-of" class="form-control" @bind-Value="asOf" disabled="@busy" />
             </div>
-            <div class="hr-field">
-                <label for="compare-date">Compare with date</label>
-                <InputDate id="compare-date" class="form-control" @bind-Value="compareDate" disabled="@busy" />
-            </div>
             <button class="btn btn-primary" disabled="@busy" @onclick="SearchAsync">Apply filters</button>
         </div>
         <div class="hr-workforce-filters">
@@ -77,14 +73,7 @@
                 </div>
             }
         </div>
-        <div class="hr-workforce-presets">
-            <button class="btn btn-outline-secondary" disabled="@busy" @onclick="PreviousMonthAsync">This month vs last month</button>
-            <button class="btn btn-outline-secondary" disabled="@busy" @onclick="LastDecemberAsync">Now vs last December</button>
-            <button class="btn btn-link" disabled="@busy" @onclick="ResetAsync">Clear filters</button>
-        </div>
-        <p class="hr-muted hr-small mb-0">
-            Employee type uses Sage Company Rule. Work schedule groups Salaried as office workers and Salaried 0.5, Casual and Learner values as shift workers. Other values remain unclassified; the original remuneration label is retained. Select Seasonal, Permanent or Learner using your source labels.
-        </p>
+        <button class="btn btn-link" disabled="@busy" @onclick="ResetAsync">Clear filters</button>
     </div>
 </section>
 @if (busy)
@@ -94,69 +83,23 @@
 else if (report is not null)
 {
     <p class="hr-muted hr-small">
+        Snapshot: @(Current?.LastSnapshotDate?.ToString("dd MMM yyyy") ?? "No snapshot imported").
         Default history: financial year @FinancialYear.Label(asOf), starting @financialYearStart.ToString("dd MMM yyyy"). Older history is retained and can be selected using dates or another financial year.
     </p>
     <div class="hr-metrics">
         <MetricCard
-            Label="Matching employees"
+            Label="Total employees"
             Value="@Count(Current?.People)"
             Hint="Distinct people across all matching records"
             Icon="people" />
         <MetricCard Label="Active employees" Value="@Count(Current?.ActivePeople)" Hint="At the selected snapshot date" Icon="check" />
-        <MetricCard
-            Label="Previously active"
-            Value="@Count(Previous?.ActivePeople)"
-            Hint="At the comparison snapshot date"
-            Icon="history" />
-        <MetricCard Label="Active headcount change" Value="@ActiveChange" Hint="Same filters applied to both periods" Icon="people" />
+        <MetricCard Label="On leave" Value="@Count(Current?.OnLeavePeople)" Hint="Approved leave on the selected date, within this filtered population" Icon="calendar" />
+        <MetricCard Label="Inactive employees" Value="@Count(Current is null ? null : Current.People - Current.ActivePeople)" Hint="People without an Active engagement in this view" Icon="people" />
     </div>
     <section class="hr-panel">
         <div class="hr-panel-header">
             <div>
-                <h2>Imported periods being compared</h2>
-                <p>Latest published employee snapshot within each selected month, up to your chosen date.</p>
-            </div>
-        </div>
-        <div class="hr-table-wrap">
-            <table class="hr-table">
-                <thead>
-                    <tr>
-                        <th>Period</th>
-                        <th>Actual snapshot dates</th>
-                        <th>Matching employees</th>
-                        <th>Employment engagements</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var period in report.Periods)
-                    {
-                        <tr>
-                            <td>@(period.IsComparison ? "Comparison" : "Selected") · @period.RequestedDate.ToString("dd MMM yyyy")</td>
-                            <td>@SnapshotDates(period)</td>
-                            <td>@Count(period.People)</td>
-                            <td>@Count(period.Engagements)</td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
-        <div class="hr-panel-body">
-            <p class="hr-muted hr-small mb-0">
-                Missing months are unavailable, not zero. Use complete employee lists for comparable headcounts. Partial exports can change the population. These are snapshot counts, not all events between dates.
-            </p>
-        </div>
-    </section>
-    <div class="hr-two-col">
-        <WorkforceBreakdown Title="Employee types" Dimension="CompanyRule" Report="@report" />
-        <WorkforceBreakdown Title="Work schedules" Dimension="WorkPattern" Report="@report" />
-        <WorkforceBreakdown Title="Remuneration definitions" Dimension="Remuneration" Report="@report" />
-        <WorkforceBreakdown Title="Departments" Dimension="Department" Report="@report" />
-        <WorkforceBreakdown Title="Cost centres" Dimension="CostCentre" Report="@report" />
-    </div>
-    <section class="hr-panel">
-        <div class="hr-panel-header">
-            <div>
-                <h2>All employment engagements</h2>
+                <h2>Employee list</h2>
                 <p>
                     @Count(Current?.People) matching people · @Count(Current?.Engagements) engagements across the full filtered population.
                 </p>
@@ -177,6 +120,7 @@ else if (report is not null)
                     <thead>
                         <tr>
                             <th>Employee</th>
+                            <th>Engaged</th>
                             <th>Department</th>
                             <th>Cost centre</th>
                             <th>Job title</th>
@@ -204,6 +148,7 @@ else if (report is not null)
                                         </div>
                                     </div>
                                 </td>
+                                <td>@row.DateEngaged.ToString("dd MMM yyyy")</td>
                                 <td>@(row.DepartmentName ?? "Not supplied")</td>
                                 <td>@(row.CostCentreName ?? "Not supplied")</td>
                                 <td>@(row.JobTitleName ?? "Not supplied")</td>
@@ -277,13 +222,7 @@ else if (report is not null)
         ("Remuneration", "Remuneration definition")
     ];
     private EmployeeWorkforcePeriod? Current => report?.Periods.FirstOrDefault(p => !p.IsComparison);
-    private EmployeeWorkforcePeriod? Previous => report?.Periods.FirstOrDefault(p => p.IsComparison);
-    private string ActiveChange => Current?.ActivePeople is int now && Previous?.ActivePeople is int before ? (now - before).ToString("+0;-0;0") : "Unavailable";
     private static string Count(int? number) => number?.ToString("N0") ?? "Unavailable";
-    private static string SnapshotDates(EmployeeWorkforcePeriod period) =>
-        period.FirstSnapshotDate is not DateTime first ? "No snapshot imported"
-        : first == period.LastSnapshotDate ? first.ToString("dd MMM yyyy")
-        : $"{first:dd MMM yyyy} – {period.LastSnapshotDate:dd MMM yyyy}";
 
     protected override async Task OnParametersSetAsync()
     {
@@ -348,20 +287,6 @@ else if (report is not null)
     {
         statusId = companyRuleId = costCentreId = departmentId = remunerationId = workPatternId = null;
         search = null;
-        await SearchAsync();
-    }
-
-    private async Task PreviousMonthAsync()
-    {
-        asOf = DateTime.Today;
-        compareDate = FinancialYear.PreviousComparison(asOf);
-        await SearchAsync();
-    }
-
-    private async Task LastDecemberAsync()
-    {
-        asOf = DateTime.Today;
-        compareDate = new DateTime(asOf.Year - 1, 12, 31);
         await SearchAsync();
     }
 

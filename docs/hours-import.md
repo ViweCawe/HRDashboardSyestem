@@ -181,4 +181,4 @@ SQL Server. The expanded SQL harness builds here but must be run against the
 isolated Windows LocalDB target before treating publication as runtime-verified.
 No actual HR exports are committed; download examples use synthetic EX002 from
 the employee sample. Use H.MM for the clocking example and Decimal hours for the
-salaried and contract examples. Direct Excel ingestion and leave import remain later work.
+salaried and contract examples. Leave balance import and HR request capture are documented in leave-management.md. Direct Excel ingestion remains later work.

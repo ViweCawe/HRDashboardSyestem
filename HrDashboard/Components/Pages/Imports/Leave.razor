@@ -1,0 +1,252 @@
+@page "/imports/leave"
+@attribute [Authorize(Policy = HrPolicies.Import)]
+@rendermode InteractiveServer
+@using System.Security.Claims
+@inject ILeaveImportRepository Imports
+@inject LeaveImportService ImportService
+@inject AuthenticationStateProvider Authentication
+@inject IAuthorizationService Authorization
+@inject NavigationManager Navigation
+@inject HrErrorReporter Errors
+
+<PageTitle>Leave imports · HR Dashboard</PageTitle>
+<PageHeader Title="Import leave" Description="Import a Sage leave export and link it to existing employee engagements." />
+<MessageBanner Message="@error" Tone="error" />
+<section class="hr-panel">
+    <div class="hr-panel-body hr-field">
+        <label for="document-type">Document type</label>
+        <select id="document-type" class="form-select" value="LeaveBalances" @onchange="ChangeDocumentType" disabled="@busy">
+            <option value="Employees">Employee list snapshot</option>
+            <option value="Hours">Hours</option>
+            <option value="LeaveBalances">Leave balances</option>
+        </select>
+    </div>
+</section>
+<div class="hr-two-col">
+    <section class="hr-panel">
+        <div class="hr-panel-header">
+            <div>
+                <h2>Leave export settings</h2>
+                <p>Choose the actual source period and format. Values are never guessed.</p>
+            </div>
+        </div>
+        <div class="hr-panel-body">
+            <div class="hr-form-grid">
+                <div class="hr-field">
+                    <label for="leave-period-start">Period start</label>
+                    <InputDate id="leave-period-start" class="form-control" @bind-Value="periodStart" disabled="@busy" />
+                </div>
+                <div class="hr-field">
+                    <label for="leave-period-end">Period end</label>
+                    <InputDate id="leave-period-end" class="form-control" @bind-Value="periodEnd" disabled="@busy" />
+                </div>
+                <div class="hr-field">
+                    <label for="leave-delimiter">CSV delimiter</label>
+                    <select id="leave-delimiter" class="form-select" @bind="delimiter" disabled="@busy">
+                        <option value=",">Comma (,)</option>
+                        <option value=";">Semicolon (;)</option>
+                    </select>
+                </div>
+            </div>
+            <p class="hr-small">HR confirmed days. Taken is the total for the selected reporting period, such as 1–30 September. Select the source period, not the upload month.</p>
+            <div class="hr-upload-box">
+                <label for="leave-file">Leave CSV file</label>
+                <InputFile
+                    id="leave-file"
+                    class="form-control"
+                    accept=".csv"
+                    OnChange="ChooseFile"
+                    @key="fileInputVersion"
+                    disabled="@(busy || !databaseReady)" />
+                @if (file is not null)
+                {
+                    <p>@file.Name · @((file.Size / 1024d).ToString("N1")) KB</p>
+                }
+                <p>UTF-8 CSV · Up to 5 MB · Maximum 20,000 employee rows</p>
+            </div>
+            <div class="hr-form-footer">
+                <small>Selection does not read or import the file. Review the employee links before publishing.</small>
+                <button id="validate-leave" class="btn btn-primary" disabled="@(!CanValidate)" @onclick="StageAsync">
+                    @(busy ? "Validating…" : "Validate leave")
+                </button>
+            </div>
+        </div>
+    </section>
+    <aside class="hr-note-card">
+        <h3>Required leave balance columns</h3>
+        <p>Employee Code (or EmployeeCode), @string.Join(", ", LeaveCsvReader.RequiredColumns).</p>
+        <p>Display Name is optional. Date Engaged can resolve recycled employee codes. No ID or passport is needed.</p>
+        <p>The Sage Period End Date metadata row is supported and must match your selected end date. Keep all original quantities; the import does not recalculate the report.</p>
+        <a href="examples/leave-balances.csv" download>Download a synthetic leave balance example</a>
+    </aside>
+</div>
+<section class="hr-panel">
+    <div class="hr-panel-header">
+        <div>
+            <h2>Recent leave imports</h2>
+            <label>
+                <InputCheckbox @bind-Value="includeDeleted" @bind-Value:after="LoadRecentAsync" disabled="@busy" />
+                Show deleted imports
+            </label>
+        </div>
+        <button class="btn btn-link" disabled="@(busy || loading)" @onclick="LoadRecentAsync">Refresh</button>
+    </div>
+    @if (!databaseReady)
+    {
+        <div class="hr-panel-body">
+            <p>@(loading ? "Checking leave imports…" : "Leave imports are unavailable. Update the connected HR database, then refresh.")</p>
+        </div>
+    }
+    else if (batches.Count == 0)
+    {
+        <EmptyState Title="No leave imports yet" Description="Select the source period, then validate your export." />
+    }
+    else
+    {
+        <div class="hr-table-wrap">
+            <table class="hr-table">
+                <thead>
+                    <tr>
+                        <th>File</th>
+                        <th>Period</th>
+                        <th>Units / Taken basis</th>
+                        <th>Records</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var batch in batches)
+                    {
+                        <tr>
+                            <td>
+                                <a href="@($"imports/leave/{batch.ImportBatchId}")">@batch.FileName</a>
+                            </td>
+                            <td>@batch.PeriodStart.ToString("dd MMM yyyy") – @batch.PeriodEnd.ToString("dd MMM yyyy")</td>
+                            <td>@batch.LeaveUnit / @batch.LeaveTakenBasis</td>
+                            <td>@batch.RowCount</td>
+                            <td>
+                                <StatusBadge Status="@batch.Status" />
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+@code
+{
+    private string delimiter = ",";
+    private DateTime? periodStart;
+    private DateTime? periodEnd;
+    private IBrowserFile? file;
+    private int fileInputVersion;
+    private bool busy, loading, databaseReady, includeDeleted;
+    private string? error;
+    private IReadOnlyList<LeaveImportBatchSummary> batches = [];
+    private bool CanValidate => !busy && databaseReady && file is not null && periodStart is not null && periodEnd is not null;
+
+    protected override Task OnInitializedAsync() => LoadRecentAsync();
+    private void ChangeDocumentType(ChangeEventArgs args)
+    {
+        if (args.Value?.ToString() == "Employees")
+        {
+            Navigation.NavigateTo("imports");
+        }
+        else if (args.Value?.ToString() == "Hours")
+        {
+            Navigation.NavigateTo("imports/hours");
+        }
+    }
+
+    private void ChooseFile(InputFileChangeEventArgs args)
+    {
+        if (!busy && databaseReady)
+        {
+            file = args.FileCount == 1 ? args.File : null;
+            error = null;
+        }
+    }
+
+    private async Task LoadRecentAsync()
+    {
+        if (loading)
+        {
+            return;
+        }
+
+        loading = true;
+        databaseReady = false;
+        error = null;
+        try
+        {
+            batches = await Imports.GetRecentAsync(includeDeleted);
+            databaseReady = true;
+        }
+        catch (Exception exception) when (exception is System.Data.Common.DbException or InvalidOperationException)
+        {
+            batches = [];
+            error = Errors.Report(exception, "Load leave imports");
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task StageAsync()
+    {
+        if (!CanValidate)
+        {
+            return;
+        }
+
+        var selectedFile = file!;
+        var options = new LeaveImportOptions(periodStart!.Value, periodEnd!.Value);
+        var selectedDelimiter = delimiter;
+        busy = true;
+        error = null;
+        try
+        {
+            var user = (await Authentication.GetAuthenticationStateAsync()).User;
+            if (!(await Authorization.AuthorizeAsync(user, HrPolicies.Import)).Succeeded)
+            {
+                throw new InvalidOperationException("HR administrator access is required.");
+            }
+
+            var actor = user.FindFirstValue(ClaimTypes.NameIdentifier) ?? throw new InvalidOperationException("Sign in before importing leave.");
+            if (selectedFile.Size > LeaveImportService.MaxFileSize)
+            {
+                throw new InvalidDataException("Choose a CSV smaller than 5 MB.");
+            }
+
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            await using var stream = selectedFile.OpenReadStream(LeaveImportService.MaxFileSize, timeout.Token);
+            var batch = await ImportService.StageAsync(stream, selectedFile.Name, options, actor, selectedDelimiter, timeout.Token);
+            Navigation.NavigateTo($"imports/leave/{batch.ImportBatchId}");
+        }
+        catch (InvalidDataException exception)
+        {
+            error = exception.Message;
+        }
+        catch (Microsoft.Data.SqlClient.SqlException exception) when (exception.Number == 50001)
+        {
+            error = exception.Message;
+        }
+        catch (Exception exception) when (exception is TimeoutException or OperationCanceledException or JSException)
+        {
+            file = null;
+            fileInputVersion++;
+            error = Errors.Report(exception, "Read and stage leave file");
+        }
+        catch (Exception exception) when (exception is System.Data.Common.DbException or InvalidOperationException or IOException)
+        {
+            error = Errors.Report(exception, "Validate leave file");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

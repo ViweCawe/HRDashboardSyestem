@@ -56,7 +56,7 @@ public sealed class ImportPageTests
         var html = await Get("/imports/employees", "HRAdmin");
         Assert.Contains("Validate file", html);
         Assert.Contains("employee-file", html);
-        Assert.Contains("Coming next", html);
+        Assert.Contains("Leave balances", html);
         Assert.DoesNotContain("Publish 1 record", html);
     }
     [Theory]
@@ -70,7 +70,7 @@ public sealed class ImportPageTests
     public async Task ReadersSeePersistedWorkspaceSummaryWithoutImportActions()
     {
         var html = await Get("/", "HRReader");
-        Assert.Contains("Separate employment engagements", html);
+        Assert.Contains("Total employees", html);
         Assert.DoesNotContain("Import employee data", html);
     }
     [Fact]

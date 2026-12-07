@@ -34,16 +34,10 @@
         <label for="document-type">Document type</label>
         <select id="document-type" class="form-select" @bind="documentType" @bind:after="ChangeDocumentType" disabled="@busy">
             <option value="Employees">Employee list snapshot (monthly)</option>
-            <option value="LeaveBalances">Leave balances — Coming next</option>
+            <option value="LeaveBalances">Leave balances</option>
             <option value="Hours">Hours</option>
         </select>
         <p>Each source has its own import contract and database records.</p>
-        @if (documentType == "LeaveBalances")
-        {
-            <MessageBanner
-                Tone="info"
-                Message="Leave import — coming next. Its units and period/YTD meaning must be confirmed before upload is enabled." />
-        }
     </div>
 </section>
 <MessageBanner Message="@error" Tone="error" />
@@ -261,7 +255,11 @@
 
     private void ChangeDocumentType()
     {
-        if (documentType == "Hours")
+        if (documentType == "LeaveBalances")
+        {
+            Navigation.NavigateTo("imports/leave");
+        }
+        else if (documentType == "Hours")
         {
             Navigation.NavigateTo("imports/hours");
             return;

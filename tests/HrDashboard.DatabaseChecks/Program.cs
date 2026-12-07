@@ -274,6 +274,7 @@ Check((await imports.GetBatchAsync(upgradeBatch.ImportBatchId)) is { Status: "Pu
     "An upgraded passport-only batch publishes with its original HR passport value");
 
 await HoursDatabaseChecks.RunAsync(factory);
+await LeaveDatabaseChecks.RunAsync(factory);
 
 // Execute the actual legacy migration against synthetic legacy columns, then
 // restore the current constraint/derived comparisons as DACPAC publication does.

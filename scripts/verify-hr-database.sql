@@ -53,3 +53,19 @@ FROM (VALUES ('hr.ImportBatch','HoursLayout'), ('hr.ImportBatch','HoursFormat'),
 SELECT 'hr.HoursEntry.MinutesQuantity decimal(18,4)' ExpectedType,
     CASE WHEN EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID('hr.HoursEntry') AND name='MinutesQuantity'
         AND TYPE_NAME(user_type_id)='decimal' AND precision=18 AND scale=4) THEN 'Present' ELSE 'Missing or older type' END Result;
+
+-- Leave/reporting release contract; metadata only, no employee data.
+SELECT expected.ObjectName,
+    CASE WHEN OBJECT_ID(expected.ObjectName, 'P') IS NOT NULL THEN 'Present' ELSE 'Missing or not visible' END Result
+FROM (VALUES
+    ('hr.spLeaveImport_Stage'), ('hr.spLeaveImport_ValidateLinks'), ('hr.spLeaveImport_Revalidate'),
+    ('hr.spLeaveImport_Publish'), ('hr.spLeaveImport_Get'), ('hr.spLeaveImport_List'),
+    ('hr.spLeaveImport_Rows'), ('hr.spLeaveImport_Issues'), ('hr.spLeaveImport_SetDeleted'),
+    ('hr.spLeave_Requests'), ('hr.spLeave_Balances'), ('hr.spLeave_Types'),
+    ('hr.spLeaveRequest_Create'), ('hr.spLeaveRequest_SetStatus'), ('hr.spLeaveRequest_Days'),
+    ('hr.spLeaveRequest_Events'), ('hr.spDashboard_Overview')) expected(ObjectName);
+SELECT expected.TableName, expected.ColumnName,
+    CASE WHEN COL_LENGTH(expected.TableName, expected.ColumnName) IS NOT NULL THEN 'Present' ELSE 'Missing or not visible' END Result
+FROM (VALUES ('hr.ImportBatch','LeaveUnit'), ('hr.ImportBatch','LeaveTakenBasis'),
+    ('hr.LeaveRequest','SubmissionId'), ('hr.LeaveRequest','Version'),
+    ('hr.LeaveRequestDay','LeaveDate'), ('hr.LeaveRequestEvent','Actor')) expected(TableName, ColumnName);

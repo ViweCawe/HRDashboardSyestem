@@ -42,7 +42,7 @@ in so your role claims refresh. Ordinary registration alone grants no HR access.
 | Employee overview and history | `/employees/{employmentId}` | HRReader or HRAdmin. |
 
 The document dropdown separates Employee Snapshot, Leave Balances and Hours.
-Hours routes to its own upload/review pipeline; Leave shows Coming next and remains disabled.
+Hours and Leave route to their own upload/review pipelines. HR confirmed leave quantities are Days and Taken is for the reporting Period.
 The snapshot as-of date must be selected explicitly; it no longer defaults to today.
 
 The layout is responsive, with reusable page headings, metrics, status badges,
@@ -95,7 +95,7 @@ records/import status, with no fabricated workforce metrics.
   with their original row numbers. National IDs and passports stay out of the preview.
 
 Hours now has its own CSV import and employee-profile view; see hours-import.md.
-Leave remains Coming next. Neither pipeline parses Excel directly or automatically
+Leave has its own balance import, HR request capture and reporting module (leave-management.md). These pipelines do not parse Excel directly or automatically
 classifies promotions.
 
 ## If an import fails

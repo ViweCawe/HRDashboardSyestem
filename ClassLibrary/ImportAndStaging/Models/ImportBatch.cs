@@ -11,6 +11,8 @@ public sealed class ImportBatch
     public int? ReportingPeriodId { get; set; }
     public string? HoursLayout { get; set; }
     public string? HoursFormat { get; set; }
+    public string? LeaveUnit { get; set; }
+    public string? LeaveTakenBasis { get; set; }
     public DateTime ImportedOn { get; set; }
     public string ImportedBy { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;

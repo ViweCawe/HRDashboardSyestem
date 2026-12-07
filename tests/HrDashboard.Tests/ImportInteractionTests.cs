@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Bunit;
 using ClassLibrary.DataAccess;
+using ClassLibrary.Reporting;
 using ClassLibrary.HoursAndLeave.Data;
 using ClassLibrary.ImportAndStaging.Data;
 using ClassLibrary.ImportAndStaging.Services;
@@ -41,6 +42,7 @@ public sealed class ImportInteractionTests : BunitContext
         Services.AddSingleton<IEmployeeImportRepository, HrAccessTests.FixtureImportRepository>();
         Services.AddSingleton<IEmployeeRepository, HrAccessTests.FixtureEmployeeRepository>();
         Services.AddSingleton<IHoursRepository, HoursTestRepository>();
+        Services.AddSingleton<ILeaveRepository, LeaveTestRepository>();
         Services.AddSingleton<EmployeeCsvReader>();
         Services.AddSingleton<EmployeeImportService>();
         Services.AddSingleton<AuthenticationStateProvider, TestAuthentication>();
@@ -100,18 +102,12 @@ public sealed class ImportInteractionTests : BunitContext
         Assert.Contains("HR-CONNECTION-CONFIG", page.Markup);
         Assert.True(ValidateButton(page).HasAttribute("disabled"));
     }
-    [Theory]
-    [InlineData("LeaveBalances")]
-    public void DocumentSelectionClearsTheFileAndCannotStageAnUnsupportedSource(string type)
+    [Fact]
+    public void LeaveDocumentSelectionRoutesToItsOwnImportPipeline()
     {
         var page = Render<UploadPage>();
-        page.Find("#source-date").Change("2026-07-31");
-        page.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText(ValidCsv, "employees.csv"));
-        page.Find("#document-type").Change(type);
-        Assert.True(ValidateButton(page).HasAttribute("disabled"));
-        Assert.True(page.Find("#employee-file").HasAttribute("disabled"));
-        Assert.DoesNotContain("employees.csv ·", page.Markup);
-        Assert.Contains("coming next", page.Markup);
+        page.Find("#document-type").Change("LeaveBalances");
+        Assert.EndsWith("imports/leave", Services.GetRequiredService<NavigationManager>().Uri);
     }
     [Fact]
     public void SnapshotDateMustBeSelectedExplicitly()
@@ -194,13 +190,14 @@ public sealed class ImportInteractionTests : BunitContext
         Assert.Contains("MP - Monthly Permanent", page.Markup);
         Assert.Contains("SAL - Salaried", page.Markup);
         Assert.Contains("87 matching people", page.Markup); // Only one paged row in this fixture.
-        Assert.Contains("+10", page.Markup);
+        Assert.DoesNotContain("+10", page.Markup);
+        Assert.Empty(page.FindComponents<WorkforceBreakdown>());
     }
     [Fact]
     public void WorkforceCanCompareLastDecemberAndCustomSourceDates()
     {
         var fixture = (HrAccessTests.FixtureEmployeeRepository)Services.GetRequiredService<IEmployeeRepository>();
-        var page = Render<HrDashboard.Components.Pages.Employees.Index>();
+        var page = Render<WorkforceAnalytics>();
         page.FindAll("button").Single(b => b.TextContent.Contains("Now vs last December")).Click();
         Assert.Equal(new DateTime(DateTime.Today.Year - 1, 12, 31), fixture.LastWorkforceQuery!.CompareDate);
         page.Find("#as-of").Change("2026-11-30");
@@ -348,7 +345,7 @@ public sealed class ImportInteractionTests : BunitContext
     public void WorkforceDefaultsToJulyFinancialYearAndRetainsOlderComparisons()
     {
         var fixture = (HrAccessTests.FixtureEmployeeRepository)Services.GetRequiredService<IEmployeeRepository>();
-        var page = Render<HrDashboard.Components.Pages.Employees.Index>();
+        var page = Render<WorkforceAnalytics>();
         Assert.Equal(ClassLibrary.Reporting.FinancialYear.Start(DateTime.Today).Year.ToString(), page.Find("#financial-year").GetAttribute("value"));
         Assert.Empty(page.FindAll("#filter-Company"));
         page.Find("#financial-year").Change("2025");

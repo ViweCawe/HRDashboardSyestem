@@ -228,6 +228,7 @@ public sealed class HoursInteractionTests : BunitContext
             HoursFormat = "HoursMinutes",
             FileName = "synthetic-hours.csv"
         }];
+        Services.GetRequiredService<NavigationManager>().NavigateTo("employees/101?tab=hours");
         var page = Render<HrDashboard.Components.Pages.Employees.Overview>(parameters => parameters.Add(value => value.EmploymentId, 101));
         Assert.Equal(101, repository.LastEmploymentId);
         Assert.Equal(ClassLibrary.Reporting.FinancialYear.Start(DateTime.Today), repository.LastFromDate);

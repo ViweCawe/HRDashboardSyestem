@@ -25,3 +25,7 @@
 - @azure Rule - Use Azure Tools - When handling requests related to Azure, always use your tools.
 - @azure Rule - Use Azure Best Practices - When handling requests related to Azure, always invoke your `azmcp_bestpractices_get` tool first.
 - @azure Rule - Enable Best Practices - If you do not have an `azmcp_bestpractices_get` tool ask the user to enable it.
+
+- HR confirmed leave quantities are Days and Taken covers the selected reporting Period. Keep Sage balances and captured requests as separate evidence; never double-count their totals or overwrite Sage balances on approval.
+- Leave requests use explicit dated allocations, HRAdmin-only confirmed decisions, audit events, stable submission IDs and rowversion. Never infer deductible days from unconfirmed calendars or schedules.
+- Dashboard owns organization analytics. Employees owns the filtered list/KPIs. Employee Details uses Details/Leave/Hours sections; reuse shared leave and hours components. Missing import data is unavailable, never mock data.

@@ -35,7 +35,7 @@ Implement small end-to-end slices. Keep changes on feature branches and inspect 
 2. Same-date corrections still require a reviewed workflow. Explicit historical imports now link existing engagements without changing current person/engagement details; confirmed movement predecessor changes remain blocked for HR review.
 3. Confirm permanent/contract/learnership mappings and add maintained reference mappings rather than guessing from company-rule text.
 4. Hours import supports explicit layout/format/period selection; confirm work/pay basis and cost-centre allocation before adding derived hours metrics.
-5. Implement leave-balance import after confirming units and the period/YTD/cycle meaning of Taken.
+5. Leave Days/Period import, request capture and dashboard analytics are implemented; run the expanded SQL checks and validate source coverage with HR.
 6. Workforce filters, comparisons and category charts are implemented; validate the actual source labels and complete employee populations with HR. See workforce-reporting.md.
 7. Add the remaining profile/ER modules separately.
 
@@ -65,8 +65,8 @@ to Development, never a public route or automatic first-user grant.
 ## Monthly employee history
 
 The import centre at `/imports` (with `/imports/employees` retained) separates
-Employee Snapshot, Leave and Hours in its document dropdown. Employee and Hours ingestion use separate readers, services, staging procedures
-and review routes. Leave remains disabled pending its source mapping. An upload
+Employee Snapshot, Leave and Hours in its document dropdown. Employee, Hours and Leave ingestion use separate readers, services, staging procedures
+and review routes. HR confirmed leave units are Days and Taken is for the reporting Period. An upload
 cannot be staged through an unsupported source selection.
 The snapshot as-of date has no default and must be chosen explicitly.
 
@@ -152,3 +152,16 @@ OT/Sunday/PPH category codes; contract also retains Norm. Legacy clocking keeps 
 existing separate codes. All categories remain source-reported; no worked-time or premium-rate inference is made. Hours have their own
 review/recheck/remove/restore UI and a paged component on employee profiles. See
 [hours-import.md](hours-import.md) for contracts, overlap guards and deployment.
+
+## Leave management and page separation
+
+DashboardContent owns organization metrics and responsive monthly line charts through
+IDashboardRepository. WorkforceAnalytics retains the earlier comparisons and filters.
+Employees contains only the filtered directory and employee KPIs; individual records
+have Details/Leave/Hours tabs. EmployeeLeave and LeaveRequests are shared by individual
+profiles and Leave Management. LeaveRepository uses named SQL procedures, with no HR EF
+context or parallel API layer. LeaveCsvReader/LeaveImportService preserve staged source
+evidence; LeaveBalance remains the source balance table. LeaveRequest/LeaveRequestDay/
+LeaveRequestEvent hold independently captured requests, explicit dated day allocations,
+status and audit evidence. Submission IDs and rowversion guard retries/stale writes.
+See leave-management.md for source authority, metric definitions and deployment.

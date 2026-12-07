@@ -1491,3 +1491,91 @@ summary:focus-visible {
 .hr-comparison-bars .previous { background: #aecfbe; }
 .hr-comparison-bars .current { background: #237957; }
 @media (max-width: 800px) { .hr-workforce-filters { grid-template-columns: 1fr; } }
+
+/* Employee sections and monthly reporting reuse the existing panel palette. */
+.hr-tabs {
+  display: flex;
+  gap: .5rem;
+  border-bottom: 1px solid var(--hr-border);
+  margin: 1.5rem 0;
+}
+.hr-tabs a {
+  padding: .8rem 1.2rem;
+  color: var(--hr-navy);
+  border-bottom: 3px solid transparent;
+  text-decoration: none;
+}
+.hr-tabs a.active {
+  border-color: var(--hr-teal);
+  color: var(--hr-teal);
+  font-weight: 700;
+}
+.hr-tabs a:focus-visible,
+.hr-line-chart circle:focus-visible {
+  outline: 3px solid #376ca0;
+  outline-offset: 3px;
+}
+.hr-line-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.hr-chart-axis {
+  stroke: #8b9ca7;
+  stroke-width: 1;
+}
+.hr-chart-grid {
+  stroke: var(--hr-border);
+  stroke-width: 1;
+}
+.hr-chart-label {
+  fill: var(--hr-muted);
+  font-size: 11px;
+}
+.hr-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  list-style: none;
+  padding: 0;
+  font-size: .8rem;
+}
+.hr-chart-legend li {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+}
+.hr-chart-legend span {
+  display: inline-block;
+  width: .8rem;
+  height: .8rem;
+  border-radius: 50%;
+}
+.hr-chart details {
+  margin-top: 1rem;
+}
+.hr-leave-allocations {
+  display: grid;
+  gap: .75rem;
+  margin: 1rem 0;
+}
+.hr-leave-allocations > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .75rem;
+}
+.hr-action-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+@media (max-width: 600px) {
+  .hr-tabs a {
+    padding: .7rem;
+  }
+  .hr-chart-label {
+    font-size: 12px;
+  }
+}
