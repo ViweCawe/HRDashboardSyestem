@@ -81,6 +81,10 @@
     <Build Include="StoredProcedures\Hours\spHours_Overview.sql" />
     <Build Include="StoredProcedures\Leave\spLeave_Overview.sql" />
     <Build Include="Functions\EmployeeAssignmentAt.sql" />
+    <Build Include="Functions\HoursReportFacts.sql" />
+    <Build Include="Functions\LeaveReportFacts.sql" />
+    <Build Include="StoredProcedures\Hours\spHours_ForPerson.sql" />
+    <Build Include="StoredProcedures\Reporting\spVisualReporting_Overview.sql" />
     <Build Include="StoredProcedures\Reporting\spDashboard_Overview.sql" />
     <Build Include="StoredProcedures\Leave\spLeave_Types.sql" />
     <Build Include="StoredProcedures\Leave\spLeave_Requests.sql" />

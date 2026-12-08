@@ -7,7 +7,11 @@
 @inject IAuthorizationService Authorization
 @rendermode InteractiveServer
 
-<PageHeader Title="Dashboard" Eyebrow="WORKFORCE &amp; LEAVE" Description="Organization-wide metrics and monthly comparisons from your published records." />
+<PageHeader Title="Dashboard" Eyebrow="WORKFORCE &amp; LEAVE" Description="Organization-wide metrics and monthly comparisons from your published records.">
+    <Actions>
+        <a class="btn btn-primary" href="reports">Department visual reports</a>
+    </Actions>
+</PageHeader>
 <MessageBanner Message="@error" Tone="error" />
 <section class="hr-panel">
     <div class="hr-panel-body hr-filter-bar">

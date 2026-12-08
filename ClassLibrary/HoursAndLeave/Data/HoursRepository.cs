@@ -25,8 +25,29 @@ public sealed class HoursRepository(ISqlConnectionFactory connections) : IHoursR
             query.PageSize
         }, commandType: CommandType.StoredProcedure, cancellationToken: cancellationToken));
         return new(await result.ReadSingleAsync<HoursOverviewSummary>(),
-            (await result.ReadAsync<HoursOverviewRow>()).AsList(),
+            (await result.ReadAsync<HoursEmployeeSummary>()).AsList(),
             (await result.ReadAsync<EmployeeFilterOption>()).AsList());
+    }
+
+    public async Task<HoursEmployeeBreakdown> GetForPersonAsync(long personId, HoursOverviewQuery query, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(personId);
+        query.Validate();
+        await using var connection = await connections.OpenAsync(cancellationToken);
+        using var result = await connection.QueryMultipleAsync(new CommandDefinition("hr.spHours_ForPerson", new
+        {
+            PersonId = personId,
+            FromDate = query.FromDate.Date,
+            ToDate = query.ToDate.Date,
+            Search = string.IsNullOrWhiteSpace(query.Search) ? null : query.Search.Trim(),
+            query.DepartmentId,
+            query.CostCentreId,
+            query.CategoryId,
+            query.Layout,
+            query.Offset,
+            query.PageSize
+        }, commandType: CommandType.StoredProcedure, cancellationToken: cancellationToken));
+        return new(await result.ReadSingleAsync<int>(), (await result.ReadAsync<HoursOverviewRow>()).AsList());
     }
 
     public async Task<IReadOnlyList<EmployeeHoursRow>> GetForEmploymentAsync(long employmentId,

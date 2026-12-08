@@ -14,7 +14,8 @@ HR confirmed that Sage leave quantities are **days** and **Taken is for the repo
 | `/employees/{EmploymentId}?tab=leave` | Individual days-taken grid and optional detailed source balance history |
 | `/employees/{EmploymentId}?tab=hours` | Linked source hours and employee history controls |
 | `/leave` | Organization-wide days-taken matrix, period/department/cost-centre filters and totals |
-| `/hours` | All employee hours, with source periods, categories and filters |
+| `/hours` | One summary row per person, expandable to their engagement/period/category source breakdown |
+| `/reports` | Visual Reporting: department leave/hours pies, bars and monthly trends |
 | `/imports/leave` | Sage balance upload and explicit validation |
 | `/imports/leave/{BatchId}` | Review, recheck employee links, publish, remove and restore an import |
 
@@ -22,7 +23,7 @@ Shared navigation highlights the active section. Workforce analytics are visible
 
 ## New leave grid
 
-One employment engagement appears per row, identified by code, name and engagement date. Columns follow the Scope board: Unpaid, Injury on Duty, Maternity, Paternity Leave, Union Leave, Study Leave and Family Responsibility. Additional published codes such as ANN_15, ACC_ANN_15 and SICK_30 appear as separate columns. Accrual/annual variants are never silently combined.
+One employment engagement appears per row, identified by code, name and engagement date. The custom Employee Code and Display Name headings are retained. Every leave column is the actual imported Leave Definition Code, such as ANN_15, ACC_ANN_15 or SICK_30. There is no fixed list of friendly leave names or absent-code placeholders. Codes are determined over all matching records before pagination; explicit zero-valued source types still appear. Accrual/annual variants are never silently combined. The Date Range Period, Departmental and Cost Center filter headings follow the New board.
 
 Cells sum published Days/Period Taken for complete source periods inside the selected date range. Explicit imported zero is **0**; no source record is **—**. Hover a cell to see source-period coverage. Employee pagination happens before cell aggregation; column choices, footer totals and distribution charts cover all matching employees, independent of the page. Rows count engagements so recycled codes/reappointments remain separate.
 
@@ -30,7 +31,7 @@ Department and cost-centre filters use the latest published employee snapshot on
 
 ## Hours overview
 
-The Hours navigation item opens `/hours`. Period, employee search, department, cost centre, hours category and source layout filters apply to all records and KPI totals. Normal/overtime KPIs use their separate source categories; Sunday/PPH premium quantities are not added to normal worked time. Source quantities/format remain visible beside equivalent hours computed from stored minutes. Salaried normal hours remain unavailable if absent from the export.
+The Hours navigation item opens `/hours`. Period, employee search, department, cost centre, hours category and source layout filters apply to all records and KPI totals. Normal/overtime KPIs use their separate source categories; Sunday/PPH premium quantities are not added to normal worked time. The summary pages distinct PersonIds, with all matching employee codes and engagement counts. Expanding an employee loads a separately paged breakdown using the applied filters. It retains exact engagement links, source periods, quantities/format, equivalent hours computed from stored minutes and file lineage. Filtering or paging the summary closes the previous expansion; typing an unapplied filter does not change the breakdown’s scope. Salaried normal hours remain unavailable if absent from the export.
 
 Historical assignment uses the latest published snapshot on/before WorkDate, or source-period end for aggregates. Aggregates must fit entirely inside the range; dated records use actual WorkDate. No prorating or clock-in/out attendance is inferred.
 
@@ -104,8 +105,8 @@ bash scripts/setup-hr-database.sh --checks-only
 
 The checks-only script publishes to the separate disposable database and now runs LeaveDatabaseChecks as well as the employee/hours scenarios. It does not update the working database. Next, **build and publish DashboardDatabase to the existing working HrDashboardDb**, review its deployment script first, retain BlockOnPossibleDataLoss=True and DropObjectsNotInSource=False, then restart the app. Never delete/recreate the working database for this feature.
 
-For a database already running the leave release, publish the new EmployeeAssignmentAt function, spLeave_Overview, spHours_Overview and spEmployee_WorkforceTrend procedures, plus the updated workforce and dashboard procedures. No table is removed. Existing people, engagements, snapshots, leave balances, hours, retired request records and Identity are retained. An older database must first follow single-company-upgrade.md and hours-import.md. Do not change the working connection to the checks database.
+For a database already running the prior workforce/leave release, publish the new HoursReportFacts and LeaveReportFacts functions, spHours_ForPerson and spVisualReporting_Overview procedures, and the updated spLeave_Overview/spHours_Overview definitions. No table is removed. Existing people, engagements, snapshots, leave balances, hours, retired request records and Identity are retained. An older database must first follow single-company-upgrade.md and hours-import.md. Do not change the working connection to the checks database.
 
 Run `scripts/verify-hr-database.sql` in the actual app database to inspect deployment metadata. Check all three profile tabs, multi-type leave matrix cells and totals across pages, historical department/cost-centre filtering, organization Hours filters, workforce pie period selection/bar comparisons/trend gaps, and import removal/restoration. Confirm no request controls remain.
 
-C# parser/service/authorization/component tests run here against synthetic fixtures. SQL compilation and the prepared deployment plan can be checked offline. Live SQL behaviour checks require Windows LocalDB or an explicitly configured disposable SQL Server database; compilation alone does not verify runtime publication or concurrency.
+See visual-reporting.md for department analytics and exact source coverage. C# parser/service/authorization/component tests run against synthetic fixtures. SQL compilation and the prepared deployment plan can be checked offline. Live SQL behaviour checks require Windows LocalDB or an explicitly configured disposable SQL Server database; compilation alone does not verify runtime publication or concurrency.

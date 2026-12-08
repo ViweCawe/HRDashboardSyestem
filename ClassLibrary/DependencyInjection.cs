@@ -15,6 +15,7 @@ public static class DependencyInjection
         services.AddSingleton<ISqlConnectionFactory>(new SqlConnectionFactory(connectionString));
         services.AddScoped<IEmployeeRepository, EmployeeRepository>();
         services.AddScoped<IDashboardRepository, DashboardRepository>();
+        services.AddScoped<IVisualReportRepository, VisualReportRepository>();
         services.AddScoped<IEmployeeImportRepository, EmployeeImportRepository>();
         services.AddScoped<IHoursRepository, HoursRepository>();
         services.AddScoped<ILeaveRepository, LeaveRepository>();

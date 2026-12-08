@@ -13,7 +13,8 @@ FROM (VALUES
     ('hr.spEmployeeImport_Issues','P'), ('hr.spEmployeeImport_Publish','P'),
     ('hr.spEmployeeImport_Dashboard','P'), ('hr.spEmployeeImport_SetDeleted','P'),
     ('hr.spEmployee_Workforce','P'), ('hr.spEmployee_WorkforceTrend','P'),
-    ('hr.EmployeeWorkforceAt','IF'), ('hr.EmployeeAssignmentAt','IF')) expected(ObjectName, ObjectType);
+    ('hr.EmployeeWorkforceAt','IF'), ('hr.EmployeeAssignmentAt','IF'),
+    ('hr.HoursReportFacts','IF'), ('hr.LeaveReportFacts','IF')) expected(ObjectName, ObjectType);
 
 SELECT expected.ParameterName,
     CASE WHEN EXISTS (SELECT 1 FROM sys.parameters p
@@ -46,7 +47,7 @@ FROM (VALUES
     ('hr.spHoursImport_Stage'), ('hr.spHoursImport_ValidateLinks'), ('hr.spHoursImport_Revalidate'),
     ('hr.spHoursImport_Publish'), ('hr.spHoursImport_Get'), ('hr.spHoursImport_List'),
     ('hr.spHoursImport_Rows'), ('hr.spHoursImport_Issues'), ('hr.spHoursImport_SetDeleted'),
-    ('hr.spHours_ForEmployment'), ('hr.spHours_Overview')) expected(ObjectName);
+    ('hr.spHours_ForEmployment'), ('hr.spHours_Overview'), ('hr.spHours_ForPerson')) expected(ObjectName);
 SELECT expected.TableName, expected.ColumnName,
     CASE WHEN COL_LENGTH(expected.TableName, expected.ColumnName) IS NOT NULL THEN 'Present' ELSE 'Missing or not visible' END Result
 FROM (VALUES ('hr.ImportBatch','HoursLayout'), ('hr.ImportBatch','HoursFormat'),
@@ -63,7 +64,7 @@ FROM (VALUES
     ('hr.spLeaveImport_Publish'), ('hr.spLeaveImport_Get'), ('hr.spLeaveImport_List'),
     ('hr.spLeaveImport_Rows'), ('hr.spLeaveImport_Issues'), ('hr.spLeaveImport_SetDeleted'),
     ('hr.spLeave_Overview'), ('hr.spLeave_Balances'), ('hr.spLeave_Types'),
-    ('hr.spDashboard_Overview')) expected(ObjectName);
+    ('hr.spDashboard_Overview'), ('hr.spVisualReporting_Overview')) expected(ObjectName);
 SELECT expected.TableName, expected.ColumnName,
     CASE WHEN COL_LENGTH(expected.TableName, expected.ColumnName) IS NOT NULL THEN 'Present' ELSE 'Missing or not visible' END Result
 FROM (VALUES ('hr.ImportBatch','LeaveUnit'), ('hr.ImportBatch','LeaveTakenBasis')) expected(TableName, ColumnName);

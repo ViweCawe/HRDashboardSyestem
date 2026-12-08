@@ -15,11 +15,11 @@
     </div>
     <div class="hr-panel-body hr-filter-bar">
         <div class="hr-field">
-            <label for="leave-overview-from">Period from</label>
+            <label for="leave-overview-from">Date Range Period · From</label>
             <InputDate id="leave-overview-from" class="form-control" @bind-Value="from" disabled="@busy" />
         </div>
         <div class="hr-field">
-            <label for="leave-overview-to">Period up to</label>
+            <label for="leave-overview-to">Date Range Period · To</label>
             <InputDate id="leave-overview-to" class="form-control" @bind-Value="to" disabled="@busy" />
         </div>
         <div class="hr-field">
@@ -27,7 +27,7 @@
             <input id="leave-overview-search" class="form-control" @bind="search" maxlength="200" disabled="@busy" />
         </div>
         <div class="hr-field">
-            <label for="leave-overview-department">Department</label>
+            <label for="leave-overview-department">Departmental</label>
             <select id="leave-overview-department" class="form-select" @bind="departmentId" disabled="@busy">
                 <option value="">All departments</option>
                 @foreach (var option in options.Where(option => option.Dimension == "Department"))
@@ -37,7 +37,7 @@
             </select>
         </div>
         <div class="hr-field">
-            <label for="leave-overview-cost-centre">Cost centre</label>
+            <label for="leave-overview-cost-centre">Cost Center</label>
             <select id="leave-overview-cost-centre" class="form-select" @bind="costCentreId" disabled="@busy">
                 <option value="">All cost centres</option>
                 @foreach (var option in options.Where(option => option.Dimension == "CostCentre"))
@@ -77,8 +77,8 @@ else if (report is not null)
                 <table class="hr-table">
                     <thead>
                         <tr>
-                            <th>Employee code</th>
-                            <th>Display name</th>
+                            <th>Employee Code</th>
+                            <th>Display Name</th>
                             @foreach (var column in report.Columns)
                             {
                                 <th title="@column.Code">@column.Label</th>

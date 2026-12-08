@@ -3,13 +3,16 @@
     <div class="hr-panel-header">
         <div>
             <h2>@Title</h2>
-            <p>Employment engagements in the selected and comparison snapshots.</p>
+            <p>@Description</p>
         </div>
     </div>
     <div class="hr-panel-body">
         <ul class="hr-chart-legend">
-            <li><span style="background:#16796e"></span>Selected period</li>
-            <li><span style="background:#376ca0"></span>Comparison period</li>
+            <li><span style="background:#16796e"></span>@SelectedLabel</li>
+            @if (ShowComparison)
+            {
+                <li><span style="background:#376ca0"></span>@ComparisonLabel</li>
+            }
         </ul>
         @if (Values.Count == 0)
         {
@@ -29,7 +32,7 @@
                             @if (row.Selected is decimal selected)
                             {
                                 <rect x="190" y="@y" width="@Number(Width(selected))" height="15" fill="#16796e" tabindex="0">
-                                    <title>@row.Name · Selected: @selected.ToString("0.####") engagements</title>
+                                    <title>@row.Name · @SelectedLabel: @selected.ToString("0.####") @Unit</title>
                                 </rect>
                                 <g>
                                     <text x="@Number(197 + Width(selected))" y="@(y + 12)" class="hr-chart-label">@selected.ToString("0.####")</text>
@@ -41,20 +44,23 @@
                                     <text x="190" y="@(y + 12)" class="hr-chart-label">Unavailable</text>
                                 </g>
                             }
-                            @if (row.Comparison is decimal previous)
+                            @if (ShowComparison)
                             {
-                                <rect x="190" y="@(y + 19)" width="@Number(Width(previous))" height="15" fill="#376ca0" tabindex="0">
-                                    <title>@row.Name · Comparison: @previous.ToString("0.####") engagements</title>
-                                </rect>
-                                <g>
-                                    <text x="@Number(197 + Width(previous))" y="@(y + 31)" class="hr-chart-label">@previous.ToString("0.####")</text>
-                                </g>
-                            }
-                            else
-                            {
-                                <g>
-                                    <text x="190" y="@(y + 31)" class="hr-chart-label">Unavailable</text>
-                                </g>
+                                @if (row.Comparison is decimal previous)
+                                {
+                                    <rect x="190" y="@(y + 19)" width="@Number(Width(previous))" height="15" fill="#376ca0" tabindex="0">
+                                        <title>@row.Name · @ComparisonLabel: @previous.ToString("0.####") @Unit</title>
+                                    </rect>
+                                    <g>
+                                        <text x="@Number(197 + Width(previous))" y="@(y + 31)" class="hr-chart-label">@previous.ToString("0.####")</text>
+                                    </g>
+                                }
+                                else
+                                {
+                                    <g>
+                                        <text x="190" y="@(y + 31)" class="hr-chart-label">Unavailable</text>
+                                    </g>
+                                }
                             }
                         </g>
                     }
@@ -67,8 +73,11 @@
                         <thead>
                             <tr>
                                 <th>Category</th>
-                                <th>Selected engagements</th>
-                                <th>Comparison engagements</th>
+                                <th>@SelectedLabel (@Unit)</th>
+                                @if (ShowComparison)
+                                {
+                                    <th>@ComparisonLabel (@Unit)</th>
+                                }
                             </tr>
                         </thead>
                         <tbody>
@@ -77,7 +86,10 @@
                                 <tr>
                                     <td>@row.Name</td>
                                     <td>@(row.Selected?.ToString("0.####") ?? "Unavailable")</td>
-                                    <td>@(row.Comparison?.ToString("0.####") ?? "Unavailable")</td>
+                                    @if (ShowComparison)
+                                    {
+                                        <td>@(row.Comparison?.ToString("0.####") ?? "Unavailable")</td>
+                                    }
                                 </tr>
                             }
                         </tbody>
@@ -90,6 +102,11 @@
 
 @code
 {
+    [Parameter] public bool ShowComparison { get; set; } = true;
+    [Parameter] public string Description { get; set; } = "Employment engagements in the selected and comparison snapshots.";
+    [Parameter] public string Unit { get; set; } = "engagements";
+    [Parameter] public string SelectedLabel { get; set; } = "Selected period";
+    [Parameter] public string ComparisonLabel { get; set; } = "Comparison period";
     [Parameter] public string Title { get; set; } = "";
     [Parameter] public IReadOnlyList<CategoryComparisonValue> Values { get; set; } = [];
     private int Height => Math.Max(80, Values.Count * 52 + 15);

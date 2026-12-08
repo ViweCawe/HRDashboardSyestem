@@ -739,6 +739,7 @@ summary:focus-visible {
   color: #7b898e;
 }
 .hr-table-wrap {
+  position: relative;
   overflow-x: auto;
 }
 .hr-table {
@@ -1642,4 +1643,25 @@ summary:focus-visible {
 .hr-bar-chart [tabindex]:focus-visible {
   outline: 3px solid #376ca0;
   outline-offset: 3px;
+}
+
+.hr-employee-expand {
+  display: inline-flex;
+  align-items: center;
+  gap: .7rem;
+  border: 0;
+  background: transparent;
+  color: var(--hr-teal);
+  font: inherit;
+  font-weight: 600;
+  padding: .3rem 0;
+  text-align: left;
+}
+.hr-expandable-row { cursor: pointer; }
+.hr-hours-detail > td { background: var(--hr-bg); padding: 1.25rem; }
+.hr-hours-breakdown { min-width: 0; }
+.hr-hours-breakdown h3 { font-size: 1rem; margin-bottom: 1rem; }
+.hr-report-visuals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 900px) {
+  .hr-report-visuals { grid-template-columns: minmax(0, 1fr); }
 }

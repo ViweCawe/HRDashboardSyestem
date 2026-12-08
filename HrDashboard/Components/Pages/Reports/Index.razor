@@ -1,0 +1,181 @@
+@page "/reports"
+@attribute [Authorize(Policy = HrPolicies.Read)]
+@rendermode InteractiveServer
+@using ClassLibrary.Reporting
+@inject IVisualReportRepository Reports
+@inject AuthenticationStateProvider Authentication
+@inject IAuthorizationService Authorization
+@inject HrErrorReporter Errors
+
+<PageTitle>Visual Reporting · HR Dashboard</PageTitle>
+<PageHeader Title="Visual Reporting" Eyebrow="DEPARTMENT INSIGHTS" Description="Compare published leave days and reported hours across departments." />
+<MessageBanner Message="@error" Tone="error" />
+<section class="hr-panel">
+    <div class="hr-panel-body hr-filter-bar">
+        <div class="hr-field">
+            <label for="visual-from">Period from</label>
+            <InputDate id="visual-from" class="form-control" @bind-Value="from" disabled="@busy" />
+        </div>
+        <div class="hr-field">
+            <label for="visual-to">Period up to</label>
+            <InputDate id="visual-to" class="form-control" @bind-Value="to" disabled="@busy" />
+        </div>
+        <div class="hr-field">
+            <label for="visual-department">Department</label>
+            <select id="visual-department" class="form-select" @bind="departmentId" disabled="@busy">
+                <option value="">All departments</option>
+                @foreach (var option in options.Where(value => value.Dimension == "Department"))
+                {
+                    <option value="@option.Id">@option.Name</option>
+                }
+            </select>
+        </div>
+        <div class="hr-field">
+            <label for="visual-cost-centre">Cost centre</label>
+            <select id="visual-cost-centre" class="form-select" @bind="costCentreId" disabled="@busy">
+                <option value="">All cost centres</option>
+                @foreach (var option in options.Where(value => value.Dimension == "CostCentre"))
+                {
+                    <option value="@option.Id">@option.Name</option>
+                }
+            </select>
+        </div>
+        <div class="hr-field">
+            <label for="visual-leave-code">Leave Definition Code</label>
+            <select id="visual-leave-code" class="form-select" @bind="leaveCode" disabled="@busy">
+                <option value="">All leave codes</option>
+                @foreach (var definition in leaveCodes)
+                {
+                    <option value="@definition">@definition</option>
+                }
+            </select>
+        </div>
+        <button id="apply-visual-report" class="btn btn-primary" @onclick="LoadAsync" disabled="@busy">Apply filters</button>
+        <button class="btn btn-link" @onclick="ClearAsync" disabled="@busy">Clear filters</button>
+    </div>
+</section>
+@if (busy)
+{
+    <p role="status">Loading department reports…</p>
+}
+else if (report is not null)
+{
+    <div class="hr-metrics">
+        <MetricCard Label="Leave days taken" Value="@Amount(report.Summary.LeaveDaysTaken)" Hint="Published Sage Period Taken" Icon="calendar" />
+        <MetricCard Label="Reported normal hours" Value="@Amount(report.Summary.NormalHours)" Hint="Normal-hour categories only" Icon="clock" />
+        <MetricCard Label="Reported overtime hours" Value="@Amount(report.Summary.OvertimeHours)" Hint="OT1 / Over Time_15 quantities" Icon="clock" />
+        <MetricCard Label="Departments with source data" Value="@report.Summary.Departments.ToString("N0")" Hint="Across the selected source records" Icon="people" />
+    </div>
+    <p class="hr-muted hr-small">@report.Summary.LeaveRecords leave records · @report.Summary.HoursRecords hours records. Leave Definition Code filters leave figures only. All department charts use the applied date, department and cost-centre filters.</p>
+    <div class="hr-two-col hr-report-visuals">
+        <CategoryDistributionChart Title="Leave share by department" Description="Days taken across matching source periods." Unit="days" Pie="true" Values="@Shares(value => value.LeaveDaysTaken)" />
+        <CategoryDistributionChart Title="Normal-hours share by department" Description="Reported normal hours; premium categories remain separate." Unit="hours" Pie="true" Values="@Shares(value => value.NormalHours)" />
+        <CategoryComparisonChart Title="Leave by department" Description="Days taken in matching source periods." Unit="days" SelectedLabel="Days taken" ShowComparison="false" Values="@LeaveBars" />
+        <CategoryComparisonChart Title="Hours by department" Description="Reported normal and overtime quantities, without payroll multipliers." Unit="hours" SelectedLabel="Normal hours" ComparisonLabel="Overtime hours" Values="@HoursBars" />
+        <MonthlyLineChart Title="Monthly leave by department" Unit="days" Series="@Trend(value => value.LeaveDaysTaken)" Description="Complete calendar-month leave source periods. Missing data remains a gap." />
+        <MonthlyLineChart Title="Monthly normal hours by department" Unit="hours" Series="@Trend(value => value.NormalHours)" Description="Dated records and aggregates contained in one calendar month; no prorating." />
+        <MonthlyLineChart Title="Monthly overtime by department" Unit="hours" Series="@Trend(value => value.OvertimeHours)" Description="OT1 / Over Time_15 categories, grouped by the source month." />
+    </div>
+    <details class="hr-panel hr-panel-body">
+        <summary>View department totals and source coverage</summary>
+        <div class="hr-table-wrap">
+            <table class="hr-table" id="department-report-values">
+                <thead>
+                    <tr>
+                        <th>Department</th>
+                        <th>Leave days taken</th>
+                        <th>Normal hours</th>
+                        <th>Overtime hours</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var department in report.Departments)
+                    {
+                        <tr>
+                            <td>@department.DepartmentName</td>
+                            <td>@Amount(department.LeaveDaysTaken)</td>
+                            <td>@Amount(department.NormalHours)</td>
+                            <td>@Amount(department.OvertimeHours)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <p class="hr-muted hr-small">Assignments use published employee snapshots at or before the work date or source-period end. Unknown assignments stay Not supplied. Period summaries do not establish actual daily leave dates or attendance. Source periods must fit the selected range; cross-month aggregates remain in totals but cannot be allocated to monthly trends. Salaried normal hours are unavailable when absent from the source. Sunday/public-holiday premiums are not added to working hours.</p>
+    </details>
+}
+
+@code
+{
+    private DateTime from = FinancialYear.Start(DateTime.Today), to = DateTime.Today;
+    private int? departmentId, costCentreId;
+    private string? leaveCode, error;
+    private bool busy;
+    private VisualReport? report;
+    private IReadOnlyList<EmployeeFilterOption> options = [];
+    private IReadOnlyList<string> leaveCodes = [];
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+    private static string Amount(decimal? value) => value?.ToString("0.####") ?? "Unavailable";
+
+    private IReadOnlyList<CategoryDistributionValue> Shares(Func<DepartmentReportValue, decimal?> value) => report!.Departments
+        .Where(row => value(row).HasValue).Select(row => new CategoryDistributionValue(row.DepartmentName, value(row)!.Value)).ToArray();
+
+    private IReadOnlyList<CategoryComparisonValue> LeaveBars => report!.Departments
+        .Select(row => new CategoryComparisonValue(row.DepartmentName, row.LeaveDaysTaken, null)).ToArray();
+
+    private IReadOnlyList<CategoryComparisonValue> HoursBars => report!.Departments
+        .Select(row => new CategoryComparisonValue(row.DepartmentName, row.NormalHours, row.OvertimeHours)).ToArray();
+
+    private IReadOnlyList<MonthlyChartSeries> Trend(Func<DepartmentReportMonth, decimal?> value) => report!.Departments
+        .Select(department => new MonthlyChartSeries(department.DepartmentName, report.Months
+            .Where(row => row.DepartmentId == department.DepartmentId).OrderBy(row => row.Month)
+            .Select(row => new MonthlyChartPoint(row.Month, value(row))).ToArray())).ToArray();
+
+    private Task ClearAsync()
+    {
+        departmentId = costCentreId = null;
+        leaveCode = null;
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        busy = true;
+        error = null;
+        report = null;
+        try
+        {
+            var user = (await Authentication.GetAuthenticationStateAsync()).User;
+            if (!(await Authorization.AuthorizeAsync(user, HrPolicies.Read)).Succeeded)
+            {
+                options = [];
+                leaveCodes = [];
+                throw new InvalidDataException("HR access is required to view reports.");
+            }
+
+            var query = new VisualReportQuery(from, to, departmentId, costCentreId, leaveCode);
+            query.Validate();
+            report = await Reports.GetAsync(query);
+            options = report.Options;
+            leaveCodes = report.LeaveCodes;
+        }
+        catch (InvalidDataException exception)
+        {
+            error = exception.Message;
+        }
+        catch (Exception exception) when (exception is System.Data.Common.DbException or InvalidOperationException)
+        {
+            error = Errors.Report(exception, "Load visual reporting");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

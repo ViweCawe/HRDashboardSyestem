@@ -31,3 +31,7 @@
 - Workforce pies/bars use engagement counts; KPIs/monthly trend use distinct PersonIds. Apply all workforce filters to the trend. Missing source months remain gaps.
 - Leave and hours department/cost-centre filters use published assignment snapshots at/before the source work/period-end date, never future evidence.
 - Dashboard owns organization analytics. Employees owns the filtered list/KPIs. Employee Details uses Details/Leave/Hours sections; reuse shared leave and hours components. Missing import data is unavailable, never mock data.
+
+- Leave matrix headers retain Employee Code / Display Name and use actual imported Leave Definition Codes only; do not add a static list of friendly leave headings or absent-code placeholders.
+- Hours overview pages distinct PersonIds; drill-down retains EmploymentId/source facts and uses the last applied filters. Never merge recycled codes across people.
+- Visual Reporting compares department leave days and hours as separate units over published facts. Reuse shared source projections; keep gaps for unavailable months and premiums separate from worked hours.

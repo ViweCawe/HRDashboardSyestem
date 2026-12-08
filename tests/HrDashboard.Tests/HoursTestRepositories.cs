@@ -12,9 +12,8 @@ internal sealed class HoursTestRepository : IHoursImportRepository, IHoursReposi
     public Exception? OverviewFailure { get; set; }
     public HoursOverviewReport OrganizationReport { get; set; } = new(
         new() { Employees = 80, Records = 120, NormalHours = 900, OvertimeHours = 12.5m },
-        [new() { EmploymentId = 101, EmployeeCode = "EX002", DisplayName = "Alex Example", PeriodStart = new(2026, 7, 1),
-            PeriodEnd = new(2026, 7, 31), CategoryName = "Normal Hours", HoursLayout = "Clocking", HoursFormat = "HoursMinutes",
-            SourceQuantity = 138.02m, MinutesQuantity = 8282, FileName = "synthetic-hours.csv", DepartmentName = "Operations", CostCentreName = "Operations" }],
+        [new() { PersonId = 1, EmployeeCodes = "EX002, EX099", DisplayName = "Alex Example", FirstPeriodStart = new(2026, 7, 1),
+            LastPeriodEnd = new(2026, 7, 31), NormalHours = 8282m / 60m, OvertimeHours = 2, Records = 120, Engagements = 2 }],
         [new() { Dimension = "Department", Id = 5, Name = "Operations" }, new() { Dimension = "CostCentre", Id = 4, Name = "Operations" },
             new() { Dimension = "HoursCategory", Id = 1, Name = "Normal Hours" }]);
 
@@ -22,6 +21,20 @@ internal sealed class HoursTestRepository : IHoursImportRepository, IHoursReposi
     {
         LastOverviewQuery = query;
         return OverviewFailure is null ? Task.FromResult(OrganizationReport) : Task.FromException<HoursOverviewReport>(OverviewFailure);
+    }
+
+    public HoursOverviewQuery? LastBreakdownQuery { get; private set; }
+    public long? LastPersonId { get; private set; }
+    public int BreakdownCalls { get; private set; }
+    public Task<HoursEmployeeBreakdown> GetForPersonAsync(long personId, HoursOverviewQuery query, CancellationToken cancellationToken = default)
+    {
+        LastPersonId = personId;
+        LastBreakdownQuery = query;
+        BreakdownCalls++;
+        return Task.FromResult(new HoursEmployeeBreakdown(120,
+            [new() { EmploymentId = 101, EmployeeCode = "EX002", DisplayName = "Alex Example", DateEngaged = new(2026, 2, 1),
+                PeriodStart = new(2026, 7, 1), PeriodEnd = new(2026, 7, 31), CategoryName = "Normal Hours", HoursLayout = "Clocking",
+                HoursFormat = "HoursMinutes", SourceQuantity = 138.02m, MinutesQuantity = 8282, FileName = "synthetic-hours.csv" }]));
     }
 
     public int StageCalls { get; private set; }

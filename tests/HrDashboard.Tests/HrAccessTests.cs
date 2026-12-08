@@ -21,6 +21,10 @@ namespace HrDashboard.Tests;
 public sealed class HrAccessTests
 {
     [Theory]
+    [InlineData("/reports", null, HttpStatusCode.Unauthorized)]
+    [InlineData("/reports", "OrdinaryUser", HttpStatusCode.Forbidden)]
+    [InlineData("/reports", "HRReader", HttpStatusCode.OK)]
+    [InlineData("/reports", "HRAdmin", HttpStatusCode.OK)]
     [InlineData("/hours", null, HttpStatusCode.Unauthorized)]
     [InlineData("/hours", "OrdinaryUser", HttpStatusCode.Forbidden)]
     [InlineData("/hours", "HRReader", HttpStatusCode.OK)]
@@ -77,6 +81,7 @@ public sealed class HrAccessTests
             {
                 "/imports/employees" or "/imports" => "Import centre",
                 "/employees/1" => "Employee engagement not found.",
+                "/reports" => "Visual Reporting",
                 "/hours" => "All employee hours",
                 "/leave" => "Leave Management",
                 "/imports/leave" => "Import leave",
@@ -112,6 +117,7 @@ public sealed class HrAccessTests
                 services.AddSingleton<ILeaveRepository, LeaveTestRepository>();
                 services.AddSingleton<ILeaveImportRepository, LeaveTestRepository>();
                 services.AddSingleton<IDashboardRepository, LeaveTestRepository>();
+                services.AddSingleton<IVisualReportRepository, VisualTestRepository>();
             });
         }
     }

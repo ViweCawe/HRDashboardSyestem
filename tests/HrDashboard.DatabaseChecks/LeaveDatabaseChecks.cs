@@ -84,6 +84,17 @@ internal static class LeaveDatabaseChecks
         var oldDepartmentId = await sql.ExecuteScalarAsync<int>("SELECT DepartmentId FROM hr.Department WHERE Code=@oldDepartment", new { oldDepartment });
         var newDepartmentId = await sql.ExecuteScalarAsync<int>("SELECT DepartmentId FROM hr.Department WHERE Code=@newDepartment", new { newDepartment });
         var oldCostCentreId = await sql.ExecuteScalarAsync<int>("SELECT CostCentreId FROM hr.CostCentre WHERE Code=@oldCostCentre", new { oldCostCentre });
+        var visual = new VisualReportRepository(factory);
+        var departmentReport = await visual.GetAsync(new(options.PeriodStart, september.PeriodEnd, oldDepartmentId, oldCostCentreId, type));
+        Check(departmentReport.Summary.LeaveDaysTaken == 3 && departmentReport.Summary.HoursRecords == 0
+            && departmentReport.Summary.NormalHours is null,
+            "Department visual reports use published historical assignments and do not invent missing hours");
+        Check(departmentReport.Months.Single(row => row.Month == options.PeriodStart).LeaveDaysTaken == 2
+            && departmentReport.Months.Single(row => row.Month == new DateTime(2026, 8, 1)).LeaveDaysTaken == 1
+            && departmentReport.Months.Single(row => row.Month == september.PeriodStart).LeaveDaysTaken is null,
+            "Department trend preserves actual monthly leave quantities and gaps after an employee transfer");
+        Check((await visual.GetAsync(new(september.PeriodStart, september.PeriodEnd, newDepartmentId, LeaveTypeCode: type)))
+            .Summary.LeaveDaysTaken == 0.5m, "Visual report filters retain decimal-comma leave precision in the new department");
         var overview = await leave.GetOverviewAsync(new(options.PeriodStart, options.PeriodEnd, Search: tag, PageSize: 1));
         Check(overview.Employees.Count == 1 && overview.Summary.Employees == 2 && overview.Summary.DaysTaken == 5,
             "Leave overview pages employee engagements while retaining full-population days-taken totals");

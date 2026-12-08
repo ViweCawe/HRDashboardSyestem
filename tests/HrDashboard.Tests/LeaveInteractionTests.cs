@@ -45,6 +45,7 @@ public sealed class LeaveInteractionTests : BunitContext
         Services.AddSingleton<ILeaveRepository>(repository);
         Services.AddSingleton<ILeaveImportRepository>(repository);
         Services.AddSingleton<IDashboardRepository>(repository);
+        Services.AddSingleton<IVisualReportRepository, VisualTestRepository>();
         Services.AddSingleton<IEmployeeRepository, HrAccessTests.FixtureEmployeeRepository>();
         Services.AddSingleton<IHoursRepository, HoursTestRepository>();
         Services.AddSingleton<LeaveCsvReader>();
@@ -237,11 +238,8 @@ public sealed class LeaveInteractionTests : BunitContext
     {
         var page = Render<LeaveOverview>();
         var table = page.Find("#leave-overview-grid table");
-        Assert.Contains("Unpaid", table.TextContent);
-        Assert.Contains("Injury on Duty", table.TextContent);
-        Assert.Contains("Union Leave", table.TextContent);
-        Assert.Contains("Family Responsibility", table.TextContent);
-        Assert.Contains("ANN_15", table.TextContent);
+        Assert.Equal(new[] { "Employee Code", "Display Name", "ANN_15", "STUDY" },
+            table.QuerySelectorAll("thead th").Select(cell => cell.TextContent.Trim()));
         Assert.Single(table.QuerySelectorAll("tbody tr"));
         Assert.Contains("0.5", table.QuerySelector("tbody")!.TextContent);
         Assert.Contains("10", table.QuerySelector("tfoot")!.TextContent);
@@ -302,19 +300,26 @@ public sealed class LeaveInteractionTests : BunitContext
     }
 
     [Fact]
-    public void OrganizationHoursShowAllEmployeesAndKeepSummaryIndependentOfPaging()
+    public void OrganizationHoursShowOnePersonAndLoadTheBreakdownOnlyWhenExpanded()
     {
         var fixture = (HoursTestRepository)Services.GetRequiredService<IHoursRepository>();
         var page = Render<HrDashboard.Components.Pages.Hours.Index>();
         Assert.Contains("80", page.Markup);
         Assert.Contains("900", page.Markup);
-        Assert.Single(page.FindAll("#organization-hours tbody tr"));
+        Assert.Single(page.FindAll("#organization-hours > .hr-table-wrap > table > tbody > tr"));
+        Assert.Contains("EX002, EX099", page.Markup);
+        Assert.Equal(0, fixture.BreakdownCalls);
+        page.Find(".hr-employee-expand").Click();
+        Assert.Equal(1, fixture.LastPersonId);
         Assert.Single(page.FindAll("a[href='employees/101?tab=hours']"));
         Assert.Contains("138.02", page.Markup);
         Assert.Contains("138.0333", page.Markup);
+        page.FindAll("button").Single(button => button.TextContent == "Next breakdown").Click();
+        Assert.Equal(50, fixture.LastBreakdownQuery!.Offset);
         page.FindAll("button").Single(button => button.TextContent == "Next").Click();
         Assert.Equal(50, fixture.LastOverviewQuery!.Offset);
-        Assert.Contains("120 matching records", page.Markup);
+        Assert.Empty(page.FindComponents<EmployeeHoursBreakdown>());
+        Assert.Contains("80 matching employees", page.Markup);
     }
 
     [Fact]
@@ -379,6 +384,101 @@ public sealed class LeaveInteractionTests : BunitContext
         Services.GetRequiredService<NavigationManager>().NavigateTo("hours");
         var page = Render<NavMenu>();
         Assert.Contains("active", page.Find("a[href='hours']").ClassList);
+    }
+
+    [Fact]
+    public void VisualReportsUseDepartmentValuesAndKeepDaysAndHoursSeparate()
+    {
+        var page = Render<HrDashboard.Components.Pages.Reports.Index>();
+        var pies = page.FindComponents<CategoryDistributionChart>();
+        Assert.Equal(2, pies.Count);
+        Assert.All(pies, pie => Assert.True(pie.Instance.Pie));
+        Assert.Equal(9m, pies[0].Instance.Values.Sum(value => value.Value));
+        Assert.Equal(100m, pies[1].Instance.Values.Sum(value => value.Value));
+        var bars = page.FindComponents<CategoryComparisonChart>();
+        Assert.Equal(2, bars.Count);
+        Assert.False(bars[0].Instance.ShowComparison);
+        Assert.Equal("days", bars[0].Instance.Unit);
+        Assert.Equal("hours", bars[1].Instance.Unit);
+        Assert.Equal(4m, bars[1].Instance.Values[0].Comparison);
+        var trends = page.FindComponents<MonthlyLineChart>();
+        Assert.Equal(3, trends.Count);
+        Assert.Equal(new[] { "Operations", "Retail" }, trends[0].Instance.Series.Select(series => series.Label));
+        Assert.Null(trends[0].Instance.Series[0].Points[1].Value);
+        Assert.Equal(0m, trends[0].Instance.Series[1].Points[1].Value);
+        Assert.DoesNotContain("Pending", page.Markup);
+    }
+
+    [Fact]
+    public void VisualReportFiltersUseTheSameQueryForAllCharts()
+    {
+        var data = (VisualTestRepository)Services.GetRequiredService<IVisualReportRepository>();
+        var page = Render<HrDashboard.Components.Pages.Reports.Index>();
+        page.Find("#visual-from").Change("2026-07-01");
+        page.Find("#visual-to").Change("2026-09-30");
+        page.Find("#visual-department").Change("5");
+        page.Find("#visual-cost-centre").Change("4");
+        page.Find("#visual-leave-code").Change("SICK_30");
+        Assert.Equal(1, data.Calls);
+        page.Find("#apply-visual-report").Click();
+        Assert.Equal(new VisualReportQuery(new(2026, 7, 1), new(2026, 9, 30), 5, 4, "SICK_30"), data.LastQuery);
+        page.Find("#visual-from").Change("2027-01-01");
+        page.Find("#apply-visual-report").Click();
+        Assert.Equal(2, data.Calls);
+        Assert.Contains("Choose a valid reporting range", page.Markup);
+        Assert.Empty(page.FindComponents<MonthlyLineChart>());
+    }
+
+    [Fact]
+    public void VisualReportsAndHoursBreakdownsRecheckReadAccessBeforeLoading()
+    {
+        var reports = (VisualTestRepository)Services.GetRequiredService<IVisualReportRepository>();
+        var page = Render<HrDashboard.Components.Pages.Reports.Index>();
+        authentication.Role = "OrdinaryUser";
+        page.Find("#apply-visual-report").Click();
+        Assert.Equal(1, reports.Calls);
+        Assert.Contains("HR access is required", page.Markup);
+        Assert.Empty(page.FindComponents<CategoryDistributionChart>());
+        var hours = (HoursTestRepository)Services.GetRequiredService<IHoursRepository>();
+        var breakdown = Render<EmployeeHoursBreakdown>(parameters => parameters
+            .Add(value => value.PersonId, 1)
+            .Add(value => value.Query, new HoursOverviewQuery(new(2026, 7, 1), new(2026, 7, 31))));
+        Assert.Equal(0, hours.BreakdownCalls);
+        Assert.Contains("HR access is required", breakdown.Markup);
+    }
+
+    [Fact]
+    public void HoursExpansionUsesAppliedFiltersAndCanBeCollapsed()
+    {
+        var data = (HoursTestRepository)Services.GetRequiredService<IHoursRepository>();
+        var page = Render<HrDashboard.Components.Pages.Hours.Index>();
+        page.Find("#hours-overview-department").Change("5");
+        page.Find("#apply-hours-overview").Click();
+        page.Find("#hours-overview-department").Change("4");
+        page.Find(".hr-employee-expand").Click();
+        Assert.Equal(5, data.LastBreakdownQuery!.DepartmentId);
+        Assert.Equal("true", page.Find(".hr-employee-expand").GetAttribute("aria-expanded"));
+        page.Find(".hr-employee-expand").Click();
+        Assert.Empty(page.FindComponents<EmployeeHoursBreakdown>());
+    }
+
+    [Fact]
+    public void EmptyVisualReportDoesNotCreateFakeDepartmentSlicesOrTrendPoints()
+    {
+        var data = (VisualTestRepository)Services.GetRequiredService<IVisualReportRepository>();
+        data.Empty = true;
+        var page = Render<HrDashboard.Components.Pages.Reports.Index>();
+        Assert.Contains("Unavailable", page.Markup);
+        Assert.Empty(page.FindAll(".hr-donut path"));
+        Assert.All(page.FindComponents<MonthlyLineChart>(), chart => Assert.Empty(chart.Instance.Series));
+    }
+
+    [Fact]
+    public void VisualReportingNavigationIsHighlighted()
+    {
+        Services.GetRequiredService<NavigationManager>().NavigateTo("reports");
+        var page = Render<NavMenu>();
+        Assert.Contains("active", page.Find("a[href='reports']").ClassList);
     }
 
     private sealed class MutableAuthentication : AuthenticationStateProvider

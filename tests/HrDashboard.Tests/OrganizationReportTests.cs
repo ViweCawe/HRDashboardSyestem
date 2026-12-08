@@ -1,4 +1,5 @@
 using ClassLibrary.HoursAndLeave.Models;
+using ClassLibrary.Reporting;
 using Xunit;
 
 namespace HrDashboard.Tests;
@@ -6,15 +7,23 @@ namespace HrDashboard.Tests;
 public sealed class OrganizationReportTests
 {
     [Fact]
-    public void LeaveColumnsFollowTheScopeAndRetainAdditionalSourceCodes()
+    public void VisualReportRejectsInvalidRangesAndAcceptsUnknownAssignments()
     {
-        var columns = LeaveOverviewColumn.ForCodes(["STUDY", "ANN_15", "ACC_ANN_15", "SICK_30", "study"]);
-        Assert.Equal(new[] { "UNPAID", "IOD_LVE", "MAT_LVE", "PATERN", "UNION", "STUDY", "FAM_LVE" }, columns.Take(7).Select(column => column.Code));
-        Assert.Equal("Union Leave", columns.Single(column => column.Code == "UNION").Label);
-        Assert.Equal(1, columns.Count(column => column.Code == "STUDY"));
-        Assert.Contains(columns, column => column.Code == "ANN_15");
-        Assert.Contains(columns, column => column.Code == "ACC_ANN_15");
-        Assert.Contains(columns, column => column.Code == "SICK_30");
+        var query = new VisualReportQuery(new(2026, 7, 1), new(2026, 9, 30), 0);
+        query.Validate();
+        Assert.Throws<InvalidDataException>(() => (query with { FromDate = new(2027, 1, 1) }).Validate());
+        Assert.Throws<InvalidDataException>(() => (query with { ToDate = new(2028, 7, 1) }).Validate());
+        Assert.Throws<InvalidDataException>(() => (query with { DepartmentId = -1 }).Validate());
+    }
+
+    [Fact]
+    public void LeaveColumnsUseOnlyTheExactImportedDefinitionCodes()
+    {
+        var columns = LeaveOverviewColumn.ForCodes(["STUDY", "ANN_15", "ACC_ANN_15", "SICK_30", "STUDY"]);
+        Assert.Equal(new[] { "ACC_ANN_15", "ANN_15", "SICK_30", "STUDY" }, columns.Select(column => column.Code));
+        Assert.All(columns, column => Assert.Equal(column.Code, column.Label));
+        Assert.DoesNotContain(columns, column => column.Code == "UNPAID");
+        Assert.Empty(LeaveOverviewColumn.ForCodes([]));
     }
 
     [Fact]

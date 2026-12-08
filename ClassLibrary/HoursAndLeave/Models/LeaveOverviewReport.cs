@@ -50,27 +50,11 @@ public sealed class LeaveOverviewTotal
 
 public sealed record LeaveOverviewColumn(string Code, string Label)
 {
-    // Exact source-code labels confirmed by the scope board. Do not combine
-    // annual/accrual variants or infer eligibility from names/employee gender.
-    private static readonly LeaveOverviewColumn[] Known =
-    [
-        new("UNPAID", "Unpaid"),
-        new("IOD_LVE", "Injury on Duty"),
-        new("MAT_LVE", "Maternity"),
-        new("PATERN", "Paternity Leave"),
-        new("UNION", "Union Leave"),
-        new("STUDY", "Study Leave"),
-        new("FAM_LVE", "Family Responsibility")
-    ];
+    public static IReadOnlyList<LeaveOverviewColumn> ForCodes(IEnumerable<string> codes) => codes
+        .Where(code => !string.IsNullOrWhiteSpace(code))
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .Order(StringComparer.OrdinalIgnoreCase)
+        .Select(code => new LeaveOverviewColumn(code, code)).ToArray();
 
-    public static IReadOnlyList<LeaveOverviewColumn> ForCodes(IEnumerable<string> codes)
-    {
-        var known = Known.Select(column => column.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return Known.Concat(codes.Distinct(StringComparer.OrdinalIgnoreCase)
-            .Where(code => !known.Contains(code)).Order(StringComparer.OrdinalIgnoreCase)
-            .Select(code => new LeaveOverviewColumn(code, code))).ToArray();
-    }
-
-    public static string LabelFor(string code) => Known.FirstOrDefault(column =>
-        column.Code.Equals(code, StringComparison.OrdinalIgnoreCase))?.Label ?? code;
+    public static string LabelFor(string code) => code;
 }

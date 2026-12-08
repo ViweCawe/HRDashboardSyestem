@@ -2,7 +2,7 @@ using ClassLibrary.PeoplAndEmployment.Models;
 
 namespace ClassLibrary.HoursAndLeave.Models;
 
-public sealed record HoursOverviewReport(HoursOverviewSummary Summary, IReadOnlyList<HoursOverviewRow> Rows,
+public sealed record HoursOverviewReport(HoursOverviewSummary Summary, IReadOnlyList<HoursEmployeeSummary> Employees,
     IReadOnlyList<EmployeeFilterOption> Options);
 
 public sealed class HoursOverviewSummary
@@ -13,8 +13,24 @@ public sealed class HoursOverviewSummary
     public decimal? OvertimeHours { get; set; }
 }
 
+public sealed class HoursEmployeeSummary
+{
+    public long PersonId { get; set; }
+    public string DisplayName { get; set; } = "";
+    public string EmployeeCodes { get; set; } = "";
+    public int Engagements { get; set; }
+    public int Records { get; set; }
+    public decimal? NormalHours { get; set; }
+    public decimal? OvertimeHours { get; set; }
+    public DateTime FirstPeriodStart { get; set; }
+    public DateTime LastPeriodEnd { get; set; }
+}
+
+public sealed record HoursEmployeeBreakdown(int Records, IReadOnlyList<HoursOverviewRow> Rows);
+
 public sealed class HoursOverviewRow
 {
+    public DateTime DateEngaged { get; set; }
     public long HoursEntryId { get; set; }
     public long EmploymentId { get; set; }
     public string EmployeeCode { get; set; } = "";

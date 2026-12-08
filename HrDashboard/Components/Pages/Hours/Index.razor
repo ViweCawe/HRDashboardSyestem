@@ -93,12 +93,12 @@ else if (report is not null)
         <div class="hr-panel-header">
             <div>
                 <h2>All employee hours</h2>
-                <p>Totals use all matching records. Premium categories remain separate from normal working time.</p>
+                <p>One row per person. Expand an employee to see their engagement, period and category breakdown.</p>
             </div>
         </div>
-        @if (report.Rows.Count == 0)
+        @if (report.Employees.Count == 0)
         {
-            <EmptyState Title="No published hours match this view" Description="Adjust the dates or filters, or publish an hours import. Monthly totals must fit completely inside the range." />
+            <EmptyState Title="No published hours match this view" Description="Choose another period or clear filters." />
         }
         else
         {
@@ -107,48 +107,51 @@ else if (report is not null)
                     <thead>
                         <tr>
                             <th>Employee</th>
-                            <th>Period / work date</th>
-                            <th>Department</th>
-                            <th>Cost centre</th>
-                            <th>Layout</th>
-                            <th>Category</th>
-                            <th>Source quantity</th>
-                            <th>Format</th>
-                            <th>Equivalent hours</th>
-                            <th>Source file</th>
+                            <th>Employee codes</th>
+                            <th>Normal hours</th>
+                            <th>Overtime hours</th>
+                            <th>Engagements</th>
+                            <th>Source records</th>
+                            <th>Source period coverage</th>
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach (var row in report.Rows)
+                        @foreach (var employee in report.Employees)
                         {
-                            <tr>
+                            <tr class="hr-expandable-row" @onclick="() => ToggleEmployee(employee.PersonId)">
                                 <td>
-                                    <a href="@($"employees/{row.EmploymentId}?tab=hours")">@row.DisplayName</a>
-                                    <small>@row.EmployeeCode</small>
+                                    <button class="hr-employee-expand" aria-expanded="@(expandedPerson == employee.PersonId ? "true" : "false")"
+                                            aria-controls="@($"hours-person-{employee.PersonId}")"
+                                            @onclick="() => ToggleEmployee(employee.PersonId)" @onclick:stopPropagation>
+                                        <span aria-hidden="true">@(expandedPerson == employee.PersonId ? "−" : "+")</span>
+                                        @employee.DisplayName
+                                    </button>
                                 </td>
-                                <td>
-                                    @row.PeriodStart.ToString("dd MMM yyyy") – @row.PeriodEnd.ToString("dd MMM yyyy")
-                                    <small>@(row.WorkDate?.ToString("dd MMM yyyy") ?? "Period total")</small>
-                                </td>
-                                <td title="@AssignmentDate(row)">@(row.DepartmentName ?? "Not supplied")</td>
-                                <td title="@AssignmentDate(row)">@(row.CostCentreName ?? "Not supplied")</td>
-                                <td>@HoursImportContract.LayoutLabel(row.HoursLayout)</td>
-                                <td>@row.CategoryName</td>
-                                <td>@(row.SourceQuantity?.ToString("0.####") ?? "Legacy / not retained")</td>
-                                <td>@Format(row.HoursFormat)</td>
-                                <td>@row.EquivalentHours.ToString("0.####")</td>
-                                <td>@row.FileName</td>
+                                <td>@employee.EmployeeCodes</td>
+                                <td>@Amount(employee.NormalHours)</td>
+                                <td>@Amount(employee.OvertimeHours)</td>
+                                <td>@employee.Engagements</td>
+                                <td>@employee.Records</td>
+                                <td>@employee.FirstPeriodStart.ToString("dd MMM yyyy") – @employee.LastPeriodEnd.ToString("dd MMM yyyy")</td>
                             </tr>
+                            @if (expandedPerson == employee.PersonId)
+                            {
+                                <tr class="hr-hours-detail" id="@($"hours-person-{employee.PersonId}")">
+                                    <td colspan="7">
+                                        <EmployeeHoursBreakdown @key="employee.PersonId" PersonId="@employee.PersonId" Query="@(appliedQuery!)" />
+                                    </td>
+                                </tr>
+                            }
                         }
                     </tbody>
                 </table>
             </div>
         }
         <div class="hr-table-footer">
-            <span>Page @(offset / PageSize + 1) · @report.Summary.Records matching records</span>
+            <span>Page @(offset / PageSize + 1) · @report.Summary.Employees matching employees</span>
             <div class="hr-pagination">
                 <button class="btn btn-outline-secondary" disabled="@(busy || offset == 0)" @onclick="() => PageAsync(-PageSize)">Previous</button>
-                <button class="btn btn-outline-secondary" disabled="@(busy || offset + PageSize >= report.Summary.Records)" @onclick="() => PageAsync(PageSize)">Next</button>
+                <button class="btn btn-outline-secondary" disabled="@(busy || offset + PageSize >= report.Summary.Employees)" @onclick="() => PageAsync(PageSize)">Next</button>
             </div>
         </div>
         <div class="hr-panel-body">
@@ -172,19 +175,15 @@ else if (report is not null)
     private int? departmentId, costCentreId, categoryId;
     private int offset;
     private bool busy;
+    private long? expandedPerson;
+    private HoursOverviewQuery? appliedQuery;
     private HoursOverviewReport? report;
     private IReadOnlyList<EmployeeFilterOption> options = [];
     protected override Task OnInitializedAsync() => LoadAsync();
     private IEnumerable<EmployeeFilterOption> Options(string dimension) => options.Where(option => option.Dimension == dimension);
     private static string Amount(decimal? value) => value?.ToString("0.####") ?? "Unavailable";
-    private static string Format(string? value) => value switch
-    {
-        HoursImportContract.HoursMinutes => "H.MM",
-        HoursImportContract.DecimalHours => "Decimal hours",
-        _ => "Legacy / unknown"
-    };
-    private static string AssignmentDate(HoursOverviewRow row) => row.AssignmentSnapshotDate is DateTime date
-        ? $"Employee classification snapshot: {date:dd MMM yyyy}" : "No earlier employee classification snapshot";
+    private void ToggleEmployee(long personId) => expandedPerson = expandedPerson == personId ? null : personId;
+
     private Task ApplyAsync()
     {
         offset = 0;
@@ -210,6 +209,8 @@ else if (report is not null)
         busy = true;
         error = null;
         report = null;
+        expandedPerson = null;
+        appliedQuery = null;
         try
         {
             var user = (await Authentication.GetAuthenticationStateAsync()).User;
@@ -222,6 +223,7 @@ else if (report is not null)
                 string.IsNullOrWhiteSpace(layout) ? null : layout, offset, PageSize);
             query.Validate();
             report = await Hours.GetOverviewAsync(query);
+            appliedQuery = query;
             options = report.Options;
         }
         catch (InvalidDataException exception)

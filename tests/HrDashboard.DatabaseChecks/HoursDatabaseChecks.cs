@@ -66,11 +66,15 @@ internal static class HoursDatabaseChecks
         Check((await hours.GetForEmploymentAsync(oldId)).Count == 0,
             "A reappointed person's earlier engagement does not inherit their new employee code's hours");
         var organization = await hours.GetOverviewAsync(new(july.PeriodStart, july.PeriodEnd, Search: Code("NEW"), PageSize: 1));
-        Check(organization.Rows.Count == 1 && organization.Summary.Records == 4
+        Check(organization.Employees.Count == 1 && organization.Summary.Records == 4
             && organization.Summary.Employees == 1
             && organization.Summary.NormalHours is decimal normalHours && Math.Abs(normalHours - 8282m / 60m) < 0.000001m,
             "Organization hours page by source record while keeping totals across all matching records");
-        Check(organization.Rows.All(row => row.EmployeeCode == Code("NEW") && row.AssignmentSnapshotDate is null),
+        var personId = await sql.ExecuteScalarAsync<long>("SELECT PersonId FROM hr.Employment WHERE EmployeeCode=@code", new { code = Code("NEW") });
+        var breakdown = await hours.GetForPersonAsync(personId, new(july.PeriodStart, july.PeriodEnd, Search: Code("NEW")));
+        Check(breakdown.Records == 4 && breakdown.Rows.Count == 4 && organization.Employees.Single().PersonId == personId,
+            "Hours summary pages people while the drill-down retains every category record");
+        Check(breakdown.Rows.All(row => row.EmployeeCode == Code("NEW") && row.AssignmentSnapshotDate is null),
             "Organization hours never use a future employee snapshot to classify earlier hours");
         var unknownAssignment = await hours.GetOverviewAsync(new(july.PeriodStart, july.PeriodEnd, Search: Code("NEW"), DepartmentId: 0));
         Check(unknownAssignment.Summary.Records == 4,

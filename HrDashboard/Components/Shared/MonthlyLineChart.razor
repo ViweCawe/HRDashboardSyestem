@@ -115,7 +115,7 @@
     [Parameter]
     public IReadOnlyList<MonthlyChartSeries> Series { get; set; } = [];
 
-    private static readonly string[] Colors = ["#16796e", "#376ca0", "#a46a26"];
+    private static readonly string[] Colors = ["#16796e", "#376ca0", "#a46a26", "#8971b2", "#c15d65", "#52869a", "#789146", "#7b5c46"];
     private decimal Maximum => Math.Max(1, Series.SelectMany(series => series.Points).Max(point => point.Value) ?? 1);
 
     private static decimal X(int index, int count) => 48 + (count <= 1 ? 281 : 562m * index / (count - 1));

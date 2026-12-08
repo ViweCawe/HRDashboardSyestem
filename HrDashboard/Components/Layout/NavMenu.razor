@@ -21,6 +21,10 @@
             Dashboard
         </NavLink>
         <AuthorizeView Policy="@HrPolicies.Read" Context="hrReader">
+            <NavLink href="reports">
+                <AppIcon Name="overview" />
+                Visual Reporting
+            </NavLink>
             <NavLink href="employees">
                 <AppIcon Name="people" />
                 Employees

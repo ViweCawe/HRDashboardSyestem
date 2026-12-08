@@ -53,3 +53,6 @@ to rewrite negative legacy data. The working database is never targeted.
 
 
 Organization report checks cover the days-taken leave matrix (including totals beyond a page, distinct source codes, historical department/cost-centre assignment and partial-period exclusion), all-employee Hours filters/totals, and filtered workforce line/pie source counts. Leave-request UI/repository workflows are retired; stored SQL audit definitions remain retained. The harness compiles on this environment; executing these scenarios requires the explicitly disposable SQL database described above.
+
+
+Person-level hours summaries are checked separately from full source-record drill-down. Department visual checks cover actual source quantities, historical transfers, source-code filters, missing hours and monthly gaps. These scenarios require the disposable live database; compile-only checks do not execute SQL.
