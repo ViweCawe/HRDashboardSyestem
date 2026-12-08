@@ -1,0 +1,145 @@
+@using System.Globalization
+<section class="hr-panel hr-chart">
+    <div class="hr-panel-header">
+        <div>
+            <h2>@Title</h2>
+            <p>@Description</p>
+        </div>
+    </div>
+    <div class="hr-panel-body">
+        @if (Series.All(series => series.Points.All(point => point.Value is null)))
+        {
+            <EmptyState Title="No reportable data" Description="Published source data is required for this period. Missing data is not shown as zero." />
+        }
+        else
+        {
+            <svg viewBox="0 0 640 250" role="img" aria-label="@($"{Title}, monthly comparison in {Unit}. Data table follows.")" class="hr-line-chart">
+                <title>@Title</title>
+                <line x1="48" y1="205" x2="610" y2="205" class="hr-chart-axis" />
+                <line x1="48" y1="20" x2="48" y2="205" class="hr-chart-axis" />
+                @for (var tick = 0; tick <= 4; tick++)
+                {
+                    var y = 205 - tick * 45;
+                    <line x1="48" y1="@y" x2="610" y2="@y" class="hr-chart-grid" />
+                    <g>
+                        <text x="42" y="@(y + 4)" text-anchor="end" class="hr-chart-label">@((Maximum * tick / 4).ToString("0.#"))</text>
+                    </g>
+                }
+                @for (var seriesIndex = 0; seriesIndex < Series.Count; seriesIndex++)
+                {
+                    var series = Series[seriesIndex];
+                    var color = Colors[seriesIndex % Colors.Length];
+                    @foreach (var segment in Segments(series))
+                    {
+                        <polyline points="@segment" fill="none" stroke="@color" stroke-width="2.5" />
+                    }
+                    @for (var index = 0; index < series.Points.Count; index++)
+                    {
+                        var point = series.Points[index];
+                        @if (point.Value is decimal value)
+                        {
+                            <circle cx="@Number(X(index, series.Points.Count))" cy="@Number(Y(value))" r="5" fill="@color" tabindex="0">
+                                <title>@series.Label · @point.Month.ToString("MMM yyyy"): @value.ToString("0.####") @Unit</title>
+                            </circle>
+                        }
+                    }
+                }
+                @if (Series.Count > 0)
+                {
+                    @for (var index = 0; index < Series[0].Points.Count; index++)
+                    {
+                        var point = Series[0].Points[index];
+                        @if (index % Math.Max(1, Series[0].Points.Count / 6) == 0 || index == Series[0].Points.Count - 1)
+                        {
+                            <g>
+                                <text x="@Number(X(index, Series[0].Points.Count))" y="228" text-anchor="middle" class="hr-chart-label">@point.Month.ToString("MMM yy")</text>
+                            </g>
+                        }
+                    }
+                }
+            </svg>
+        }
+        <ul class="hr-chart-legend">
+            @for (var index = 0; index < Series.Count; index++)
+            {
+                <li>
+                    <span style="@($"background:{Colors[index % Colors.Length]}")"></span>@Series[index].Label (@Unit)</li>
+            }
+        </ul>
+        <details>
+            <summary>View monthly data</summary>
+            <div class="hr-table-wrap">
+                <table class="hr-table">
+                    <thead>
+                        <tr>
+                            <th>Month</th>
+                            @foreach (var series in Series)
+                            {
+                                <th>@series.Label (@Unit)</th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (Series.Count > 0)
+                        {
+                            @for (var index = 0; index < Series[0].Points.Count; index++)
+                            {
+                                var position = index;
+                                <tr>
+                                    <td>@Series[0].Points[position].Month.ToString("MMM yyyy")</td>
+                                    @foreach (var series in Series)
+                                    {
+                                        <td>@(series.Points.ElementAtOrDefault(position)?.Value?.ToString("0.####") ?? "Unavailable")</td>
+                                    }
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </details>
+    </div>
+</section>
+
+@code
+{
+    [Parameter]
+    public string Title { get; set; } = "";
+
+    [Parameter]
+    public string Description { get; set; } = "";
+
+    [Parameter]
+    public string Unit { get; set; } = "";
+
+    [Parameter]
+    public IReadOnlyList<MonthlyChartSeries> Series { get; set; } = [];
+
+    private static readonly string[] Colors = ["#16796e", "#376ca0", "#a46a26", "#8971b2", "#c15d65", "#52869a", "#789146", "#7b5c46"];
+    private decimal Maximum => Math.Max(1, Series.SelectMany(series => series.Points).Max(point => point.Value) ?? 1);
+
+    private static decimal X(int index, int count) => 48 + (count <= 1 ? 281 : 562m * index / (count - 1));
+    private decimal Y(decimal value) => 205 - 180 * value / Maximum;
+    private static string Number(decimal value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+    private IEnumerable<string> Segments(MonthlyChartSeries series)
+    {
+        var points = new List<string>();
+        for (var index = 0; index < series.Points.Count; index++)
+        {
+            if (series.Points[index].Value is decimal value)
+            {
+                points.Add($"{Number(X(index, series.Points.Count))},{Number(Y(value))}");
+            }
+            else if (points.Count > 0)
+            {
+                yield return string.Join(" ", points);
+                points.Clear();
+            }
+        }
+
+        if (points.Count > 0)
+        {
+            yield return string.Join(" ", points);
+        }
+    }
+}

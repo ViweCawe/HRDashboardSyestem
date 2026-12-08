@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003" ToolsVersion="4.0">
   <PropertyGroup>
     <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
@@ -7,7 +7,7 @@
     <SchemaVersion>2.0</SchemaVersion>
     <ProjectVersion>4.1</ProjectVersion>
     <ProjectGuid>{583559ff-1712-409f-b63b-8b777b149944}</ProjectGuid>
-    <DSP>Microsoft.Data.Tools.Schema.Sql.Sql170DatabaseSchemaProvider</DSP>
+    <DSP>Microsoft.Data.Tools.Schema.Sql.Sql150DatabaseSchemaProvider</DSP>
     <OutputType>Database</OutputType>
     <RootPath>
     </RootPath>
@@ -56,7 +56,103 @@
   <Import Condition="'$(SQLDBExtensionsRefPath)' == ''" Project="$(MSBuildExtensionsPath)\Microsoft\VisualStudio\v$(VisualStudioVersion)\SSDT\Microsoft.Data.Tools.Schema.SqlTasks.targets" />
   <ItemGroup>
     <Folder Include="Properties" />
+    <Folder Include="Schemas" />
+    <Folder Include="Migrations" />
+    <Folder Include="Functions" />
+    <Folder Include="Scripts" />
     <Folder Include="StoredProcedures" />
-    <Folder Include="NewFolder1\" />
+    <Folder Include="StoredProcedures\Reporting" />
+    <Folder Include="StoredProcedures\Leave" />
+    <Folder Include="StoredProcedures\Employees" />
+    <Folder Include="StoredProcedures\Imports" />
+    <Folder Include="StoredProcedures\Hours" />
+    <Folder Include="Tables" />
+    <Folder Include="Tables\HoursAndLeave" />
+    <Folder Include="Tables\ImportAndStaging" />
+    <Folder Include="Tables\PeoplAndEmployment" />
+    <Folder Include="Tables\ReferenceData" />
+  </ItemGroup>
+  <ItemGroup>
+    <PostDeploy Include="Scripts\PostDeployment.sql" />
+    <None Include="Migrations\001_SingleCompany.sql" />
+    <None Include="Migrations\002_HoursPrecision.sql" />
+    <Build Include="Schemas\hr.sql" />
+    <Build Include="StoredProcedures\Employees\spEmployee_WorkforceTrend.sql" />
+    <Build Include="StoredProcedures\Hours\spHours_Overview.sql" />
+    <Build Include="StoredProcedures\Leave\spLeave_Overview.sql" />
+    <Build Include="Functions\EmployeeAssignmentAt.sql" />
+    <Build Include="Functions\HoursReportFacts.sql" />
+    <Build Include="Functions\LeaveReportFacts.sql" />
+    <Build Include="StoredProcedures\Hours\spHours_ForPerson.sql" />
+    <Build Include="StoredProcedures\Reporting\spVisualReporting_Overview.sql" />
+    <Build Include="StoredProcedures\Reporting\spDashboard_Overview.sql" />
+    <Build Include="StoredProcedures\Leave\spLeave_Types.sql" />
+    <Build Include="StoredProcedures\Leave\spLeave_Requests.sql" />
+    <Build Include="StoredProcedures\Leave\spLeave_Balances.sql" />
+    <Build Include="StoredProcedures\Leave\spLeaveRequest_SetStatus.sql" />
+    <Build Include="StoredProcedures\Leave\spLeaveRequest_Events.sql" />
+    <Build Include="StoredProcedures\Leave\spLeaveRequest_Days.sql" />
+    <Build Include="StoredProcedures\Leave\spLeaveRequest_Create.sql" />
+    <Build Include="StoredProcedures\Imports\spLeaveImport_ValidateLinks.sql" />
+    <Build Include="StoredProcedures\Imports\spLeaveImport_Stage.sql" />
+    <Build Include="StoredProcedures\Imports\spLeaveImport_SetDeleted.sql" />
+    <Build Include="StoredProcedures\Imports\spLeaveImport_Rows.sql" />
+    <Build Include="StoredProcedures\Imports\spLeaveImport_Revalidate.sql" />
+    <Build Include="StoredProcedures\Imports\spLeaveImport_Publish.sql" />
+    <Build Include="StoredProcedures\Imports\spLeaveImport_List.sql" />
+    <Build Include="StoredProcedures\Imports\spLeaveImport_Issues.sql" />
+    <Build Include="StoredProcedures\Imports\spLeaveImport_Get.sql" />
+    <Build Include="Tables\HoursAndLeave\LeaveRequestEvent.sql" />
+    <Build Include="Tables\HoursAndLeave\LeaveRequestDay.sql" />
+    <Build Include="Tables\HoursAndLeave\LeaveRequest.sql" />
+    <Build Include="Functions\EmployeeWorkforceAt.sql" />
+    <Build Include="StoredProcedures\Employees\spEmployee_Workforce.sql" />
+    <Build Include="StoredProcedures\Imports\spEmployeeImport_SetDeleted.sql" />
+    <Build Include="StoredProcedures\Employees\spEmployee_List.sql" />
+    <Build Include="StoredProcedures\Employees\spEmployeeHistory_RefreshChanges.sql" />
+    <Build Include="StoredProcedures\Employees\spEmployee_MonthlyCounts.sql" />
+    <Build Include="StoredProcedures\Employees\spEmployee_Overview.sql" />
+    <Build Include="StoredProcedures\Imports\spEmployeeImport_Dashboard.sql" />
+    <Build Include="StoredProcedures\Imports\spEmployeeImport_Get.sql" />
+    <Build Include="StoredProcedures\Imports\spEmployeeImport_Rows.sql" />
+    <Build Include="StoredProcedures\Imports\spEmployeeImport_Issues.sql" />
+    <Build Include="StoredProcedures\Imports\spEmployeeImport_List.sql" />
+    <Build Include="StoredProcedures\Imports\spEmployeeImport_Publish.sql" />
+    <Build Include="StoredProcedures\Imports\spEmployeeImport_Stage.sql" />
+    <Build Include="StoredProcedures\Hours\spHours_ForEmployment.sql" />
+    <Build Include="StoredProcedures\Imports\spHoursImport_Get.sql" />
+    <Build Include="StoredProcedures\Imports\spHoursImport_Issues.sql" />
+    <Build Include="StoredProcedures\Imports\spHoursImport_List.sql" />
+    <Build Include="StoredProcedures\Imports\spHoursImport_Publish.sql" />
+    <Build Include="StoredProcedures\Imports\spHoursImport_Revalidate.sql" />
+    <Build Include="StoredProcedures\Imports\spHoursImport_Rows.sql" />
+    <Build Include="StoredProcedures\Imports\spHoursImport_SetDeleted.sql" />
+    <Build Include="StoredProcedures\Imports\spHoursImport_Stage.sql" />
+    <Build Include="StoredProcedures\Imports\spHoursImport_ValidateLinks.sql" />
+    <Build Include="Tables\HoursAndLeave\HoursCategory.sql" />
+    <Build Include="Tables\HoursAndLeave\HoursEntry.sql" />
+    <Build Include="Tables\HoursAndLeave\LeaveBalance.sql" />
+    <Build Include="Tables\HoursAndLeave\LeaveType.sql" />
+    <Build Include="Tables\HoursAndLeave\ReportingPeriod.sql" />
+    <Build Include="Tables\ImportAndStaging\EmployeeImportRow.sql" />
+    <Build Include="Tables\ImportAndStaging\HoursImportRow.sql" />
+    <Build Include="Tables\ImportAndStaging\ImportBatch.sql" />
+    <Build Include="Tables\ImportAndStaging\ImportIssue.sql" />
+    <Build Include="Tables\ImportAndStaging\LeaveImportRow.sql" />
+    <Build Include="Tables\PeoplAndEmployment\EmployeeSnapshot.sql" />
+    <Build Include="Tables\PeoplAndEmployment\Employment.sql" />
+    <Build Include="Tables\PeoplAndEmployment\EmploymentChange.sql" />
+    <Build Include="Tables\PeoplAndEmployment\Person.sql" />
+    <Build Include="Tables\ReferenceData\CompanyRule.sql" />
+    <Build Include="Tables\ReferenceData\CostCentre.sql" />
+    <Build Include="Tables\ReferenceData\Department.sql" />
+    <Build Include="Tables\ReferenceData\EmployeeStatus.sql" />
+    <Build Include="Tables\ReferenceData\JobTitle.sql" />
+    <Build Include="Tables\ReferenceData\Position.sql" />
+    <Build Include="Tables\ReferenceData\RemunerationDefinition.sql" />
+    <Build Include="Tables\ReferenceData\TerminationReason.sql" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="DashboardDatabase.publish.xml" />
   </ItemGroup>
 </Project>

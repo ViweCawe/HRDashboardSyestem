@@ -1,0 +1,119 @@
+@using ClassLibrary.HoursAndLeave.Data
+@using ClassLibrary.HoursAndLeave.Models
+@inject IDashboardRepository Reports
+@inject ILeaveRepository Leave
+@inject HrErrorReporter Errors
+@inject AuthenticationStateProvider Authentication
+@inject IAuthorizationService Authorization
+@rendermode InteractiveServer
+
+<PageHeader Title="Dashboard" Eyebrow="WORKFORCE &amp; LEAVE" Description="Organization-wide metrics and monthly comparisons from your published records.">
+    <Actions>
+        <a class="btn btn-primary" href="reports">Department visual reports</a>
+    </Actions>
+</PageHeader>
+<MessageBanner Message="@error" Tone="error" />
+<section class="hr-panel">
+    <div class="hr-panel-body hr-filter-bar">
+        <div class="hr-field">
+            <label for="dashboard-from">Report from</label>
+            <InputDate id="dashboard-from" class="form-control" @bind-Value="from" disabled="@busy" />
+        </div>
+        <div class="hr-field">
+            <label for="dashboard-to">Report up to</label>
+            <InputDate id="dashboard-to" class="form-control" @bind-Value="asOf" disabled="@busy" />
+        </div>
+        <div class="hr-field">
+            <label for="dashboard-leave-type">Leave type</label>
+            <select id="dashboard-leave-type" class="form-select" @bind="leaveTypeCode" disabled="@busy">
+                <option value="">All leave types</option>
+                @foreach (var type in types)
+                {
+                    <option value="@type.Code">@type.Code</option>
+                }
+
+            </select>
+        </div>
+        <button class="btn btn-primary" id="apply-dashboard" disabled="@busy" @onclick="LoadAsync">Apply period</button>
+    </div>
+</section>
+@if (busy)
+{
+    <p role="status">Loading dashboard…</p>
+}
+else if (report is not null)
+{
+    <div class="hr-metrics">
+        <MetricCard Label="Total employees" Value="@Count(report.Summary.TotalEmployees)" Hint="Distinct people at the selected employee snapshot" Icon="people" />
+        <MetricCard Label="Active employees" Value="@Count(report.Summary.ActiveEmployees)" Hint="Active in the published snapshot" Icon="check" />
+        <MetricCard Label="Total leave days taken" Value="@Amount(report.Summary.LeaveDaysTaken)" Hint="Sage Period Taken within the complete selected source periods" Icon="calendar" />
+        <MetricCard Label="Average leave utilization" Value="@(report.Summary.AverageUtilization is decimal utilization ? utilization.ToString("0.#") + "%" : "Unavailable")" Hint="Latest leave period: Taken ÷ (brought forward + accrued), averaged per person" Icon="overview" />
+    </div>
+    <p class="hr-muted hr-small">
+        Employee snapshot: @(report.Summary.SnapshotDate?.ToString("dd MMM yyyy") ?? "No snapshot imported for this month").
+        Utilization period end: @(report.Summary.LeaveSnapshotDate?.ToString("dd MMM yyyy") ?? "No published leave balances").
+        People totals require a complete employee export. Leave figures come from published Sage reports; period totals do not establish who is on leave today.
+    </p>
+    <div class="hr-two-col">
+        <MonthlyLineChart Title="Monthly leave days taken" Unit="days" Series="@LeaveSeries" Description="Published Sage days taken for complete calendar-month source periods." />
+        <MonthlyLineChart Title="Employees with reported leave" Unit="people" Series="@Series("Employees with Sage days taken", row => row.EmployeesWithLeave)" Description="Distinct people with positive Taken in a complete source month; actual leave dates are not inferred." />
+        <MonthlyLineChart Title="Monthly working hours" Unit="hours" Series="@Series("Reported normal hours", row => row.WorkingHours)" Description="Normal-hour fields only. Salaried files do not supply normal hours. Cross-month aggregate periods are not prorated." />
+        <MonthlyLineChart Title="Monthly overtime hours" Unit="hours" Series="@Series("Reported overtime", row => row.OvertimeHours)" Description="OT1 / Over Time_15 quantities, without inferred payroll multipliers. Sunday and public-holiday premiums remain separate." />
+    </div>
+    <WorkforceAnalytics ReportingDate="@asOf" />
+}
+
+@code
+{
+    private DateTime from = FinancialYear.Start(DateTime.Today), asOf = DateTime.Today;
+    private string? leaveTypeCode, error;
+    private DashboardReport? report;
+    private IReadOnlyList<LeaveType> types = [];
+    private bool busy;
+    protected override Task OnInitializedAsync() => LoadAsync();
+    private static string Count(int? value) => value?.ToString("N0") ?? "Unavailable";
+    private static string Amount(decimal? value) => value?.ToString("N2") ?? "Unavailable";
+    private IReadOnlyList<MonthlyChartSeries> Series(string name, Func<DashboardMonth, decimal?> value) => [new(name, report!.Months.Select(row => new MonthlyChartPoint(row.Month, value(row))).ToArray())];
+    private IReadOnlyList<MonthlyChartSeries> LeaveSeries =>
+        [new("Sage reported days taken", report!.Months.Select(row => new MonthlyChartPoint(row.Month, row.SageLeaveDaysTaken)).ToArray())];
+
+    private async Task LoadAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        busy = true;
+        error = null;
+        report = null;
+        try
+        {
+            var user = (await Authentication.GetAuthenticationStateAsync()).User;
+            if (!(await Authorization.AuthorizeAsync(user, HrPolicies.Read)).Succeeded)
+            {
+                return;
+            }
+
+            if (from > asOf || (asOf.Year - from.Year) * 12 + asOf.Month - from.Month > 23 || asOf > DateTime.Today)
+            {
+                throw new InvalidDataException("Choose a reporting range of up to 24 months ending today or earlier.");
+            }
+
+            report = await Reports.GetAsync(from, asOf, string.IsNullOrWhiteSpace(leaveTypeCode) ? null : leaveTypeCode);
+            types = await Leave.GetTypesAsync();
+        }
+        catch (InvalidDataException exception)
+        {
+            error = exception.Message;
+        }
+        catch (Exception exception) when (exception is System.Data.Common.DbException or InvalidOperationException)
+        {
+            error = Errors.Report(exception, "Load dashboard");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

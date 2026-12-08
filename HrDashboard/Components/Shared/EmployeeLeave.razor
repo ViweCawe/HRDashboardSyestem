@@ -1,0 +1,17 @@
+<LeaveOverview @key="(EmploymentId, nameof(LeaveOverview))" EmploymentId="@EmploymentId" />
+<section class="hr-panel">
+    <div class="hr-panel-body">
+        <button class="btn btn-link" aria-expanded="@showSourceHistory" @onclick="() => showSourceHistory = !showSourceHistory">
+            @(showSourceHistory ? "Hide detailed source balance history" : "Show detailed source balance history")
+        </button>
+    </div>
+</section>
+@if (showSourceHistory)
+{
+    <LeaveBalanceHistory @key="(EmploymentId, nameof(LeaveBalanceHistory))" EmploymentId="@EmploymentId" />
+}
+@code
+{
+    [Parameter] public long? EmploymentId { get; set; }
+    private bool showSourceHistory;
+}

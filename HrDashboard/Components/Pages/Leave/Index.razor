@@ -1,0 +1,13 @@
+@page "/leave"
+@attribute [Authorize(Policy = HrPolicies.Read)]
+@rendermode InteractiveServer
+
+<PageTitle>Leave Management · HR Dashboard</PageTitle>
+<PageHeader Title="Leave Management" Eyebrow="LEAVE DAYS TAKEN" Description="View imported days taken across employees, periods and leave types.">
+    <Actions>
+        <AuthorizeView Policy="@HrPolicies.Import">
+            <a class="btn btn-primary" href="imports/leave">Import leave balances</a>
+        </AuthorizeView>
+    </Actions>
+</PageHeader>
+<EmployeeLeave />
